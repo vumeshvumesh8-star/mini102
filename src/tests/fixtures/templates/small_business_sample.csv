@@ -1,0 +1,11 @@
+record_date,order_id,customer_id,product_name,category,quantity,unit_price,discount,revenue,cogs,operating_expenses,marketing_spend,fixed_costs,cash_inflow,cash_outflow,cash_balance,receivables,inventory_value,order_status,headcount
+2026-07-05,ORD-2001,CUST-01,Espresso Roast,Specialty Coffee,4,24,0,96,40,26,8,180,96,74,24000,0,8200,completed,6
+2026-07-18,ORD-2002,CUST-02,Ceramic Dripper,Brewing Gear,2,48,4,92,44,25,8,180,85,77,24008,7,8100,completed,6
+2026-08-04,ORD-2003,CUST-01,Matcha Tin,Tea & Botanicals,3,36,0,108,43,28,9,180,108,80,24036,0,8000,completed,6
+2026-08-21,ORD-2004,CUST-03,Burr Grinder,Brewing Gear,1,118,0,118,66,30,10,180,118,106,24048,0,7850,completed,6
+2026-09-09,ORD-2005,CUST-04,Travel Tumbler,Accessories,5,29,5,140,63,34,12,180,130,109,24069,10,7700,completed,7
+2026-09-22,ORD-2006,CUST-02,Espresso Roast,Specialty Coffee,6,24,0,144,60,35,12,180,144,107,24106,0,7550,completed,7
+2026-10-06,ORD-2007,CUST-05,Barista Scale,Accessories,2,64,0,128,66,32,11,180,0,109,23997,0,7500,returned,7
+2026-10-19,ORD-2008,CUST-01,Cold Brew Pack,Beverages,4,32,0,128,56,31,11,180,128,98,24027,0,7380,completed,7
+2026-11-03,ORD-2009,CUST-06,Ceramic Dripper,Brewing Gear,3,48,0,144,69,34,12,180,144,115,24056,0,7240,completed,7
+2026-11-18,ORD-2010,CUST-03,Espresso Roast,Specialty Coffee,8,24,8,184,77,40,14,180,175,131,24100,9,7100,completed,7

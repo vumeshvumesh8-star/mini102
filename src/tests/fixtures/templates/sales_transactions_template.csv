@@ -1,0 +1,6 @@
+record_date,order_id,customer_id,product_name,category,quantity,unit_price,discount,revenue,cogs,operating_expenses,marketing_spend,order_status
+2026-10-02,ORD-3001,CUST-101,Single-Origin Espresso Roast,Specialty Coffee,4,24,0,96,40.32,23.04,7.2,completed
+2026-10-09,ORD-3002,CUST-102,Pour-Over Ceramic Dripper,Brewing Gear,2,48,4.8,91.2,43.78,21.89,6.84,completed
+2026-10-15,ORD-3003,CUST-101,Artisan Matcha Tin,Tea & Botanicals,3,36,0,108,43.2,25.92,8.1,completed
+2026-11-04,ORD-3004,CUST-103,Precision Burr Grinder,Brewing Gear,1,118,0,118,66.08,28.32,8.85,completed
+2026-11-18,ORD-3005,CUST-104,Insulated Travel Tumbler,Accessories,5,29,5.8,139.2,62.64,33.41,10.44,returned

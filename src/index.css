@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+ * ClarionBI Design System — Light & Executive Midnight Indigo Dark Theme
+ * ============================================================================
+ */
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dce7ff;
+  --color-brand-200: #c0d4ff;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-900: #1e1b4b;
+
+  --color-surface-canvas: #f8fafc;
+  --color-surface-card: #ffffff;
+  --color-surface-muted: #f1f5f9;
+}
+
+:root {
+  --bi-bg-canvas: #f8fafc;
+  --bi-bg-surface: #ffffff;
+  --bi-bg-subtle: #f1f5f9;
+  --bi-text-primary: #0f172a;
+  --bi-text-secondary: #475569;
+  --bi-text-muted: #64748b;
+  --bi-border-default: #e2e8f0;
+  --bi-border-strong: #cbd5e1;
+  --bi-brand-primary: #4f46e5;
+  --bi-brand-hover: #4338ca;
+  --bi-success: #10b981;
+  --bi-warning: #f59e0b;
+  --bi-danger: #ef4444;
+  --bi-info: #0ea5e9;
+  --bi-shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --bi-shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.04);
+  --bi-radius-md: 0.625rem;
+  --bi-radius-lg: 0.875rem;
+}
+
+/* Midnight Indigo Glass Theme matching Executive Reference */
+html.dark {
+  color-scheme: dark;
+  --bi-bg-canvas: #090c1a;
+  --bi-bg-surface: #12162b;
+  --bi-bg-subtle: #191f3a;
+  --bi-text-primary: #f8fafc;
+  --bi-text-secondary: #cbd5e1;
+  --bi-text-muted: #94a3b8;
+  --bi-border-default: #22294a;
+  --bi-border-strong: #323c68;
+  --bi-brand-primary: #7c5cff;
+  --bi-brand-hover: #6d4aff;
+  --bi-brand-accent: #8b5cf6;
+  --bi-shadow-sm: 0 2px 10px 0 rgb(4 6 18 / 0.45);
+  --bi-shadow-md: 0 10px 26px -4px rgb(4 6 18 / 0.65);
+}
+
+/* Theme 3: Midnight Ocean (Deep Sapphire & Cyan) */
+html[data-theme="ocean"] {
+  color-scheme: dark;
+  --bi-bg-canvas: #04101d;
+  --bi-bg-surface: #091b2e;
+  --bi-bg-subtle: #0e253e;
+  --bi-text-primary: #f0f9ff;
+  --bi-text-secondary: #bae6fd;
+  --bi-text-muted: #7dd3fc;
+  --bi-border-default: #163758;
+  --bi-border-strong: #1e4b75;
+  --bi-brand-primary: #06b6d4;
+  --bi-brand-hover: #0891b2;
+  --bi-brand-accent: #38bdf8;
+}
+
+/* Theme 4: Forest Emerald (Obsidian Pine & Mint) */
+html[data-theme="emerald"] {
+  color-scheme: dark;
+  --bi-bg-canvas: #04120c;
+  --bi-bg-surface: #092017;
+  --bi-bg-subtle: #0f2c20;
+  --bi-text-primary: #ecfdf5;
+  --bi-text-secondary: #a7f3d0;
+  --bi-text-muted: #6ee7b7;
+  --bi-border-default: #174030;
+  --bi-border-strong: #1f5741;
+  --bi-brand-primary: #10b981;
+  --bi-brand-hover: #059669;
+  --bi-brand-accent: #34d399;
+}
+
+/* Theme 5: Royal Sunset (Twilight Plum & Rose Amber) */
+html[data-theme="sunset"] {
+  color-scheme: dark;
+  --bi-bg-canvas: #140a1a;
+  --bi-bg-surface: #201129;
+  --bi-bg-subtle: #2b1737;
+  --bi-text-primary: #fff1f2;
+  --bi-text-secondary: #fecdd3;
+  --bi-text-muted: #fda4af;
+  --bi-border-default: #3f2352;
+  --bi-border-strong: #583173;
+  --bi-brand-primary: #f43f5e;
+  --bi-brand-hover: #e11d48;
+  --bi-brand-accent: #fb923c;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bi-bg-canvas);
+    color: var(--bi-text-primary);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bi-bg-canvas);
+    color: var(--bi-text-primary);
+  }
+
+  /* Accessible keyboard focus indicator across all interactive controls */
+  :focus-visible {
+    outline: 2px solid var(--bi-brand-primary);
+    outline-offset: 2px;
+  }
+
+  /* Executive Dark Glass Surface Overrides (Adapts cleanly across Dark, Ocean, Emerald & Sunset) */
+  html.dark .bg-white,
+  html.dark .bg-white\/95 {
+    background-color: var(--bi-bg-surface) !important;
+  }
+
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-50\/70 {
+    background-color: var(--bi-bg-subtle) !important;
+  }
+
+  html.dark .bg-slate-100 {
+    background-color: color-mix(in srgb, var(--bi-bg-subtle) 82%, white 18%) !important;
+  }
+
+  html.dark .text-slate-900 {
+    color: var(--bi-text-primary) !important;
+  }
+
+  html.dark .text-slate-800 {
+    color: color-mix(in srgb, var(--bi-text-primary) 90%, var(--bi-text-secondary) 10%) !important;
+  }
+
+  html.dark .text-slate-700 {
+    color: var(--bi-text-secondary) !important;
+  }
+
+  html.dark .text-slate-600,
+  html.dark .text-slate-500 {
+    color: var(--bi-text-muted) !important;
+  }
+
+  html.dark .border-slate-200,
+  html.dark .border-slate-100,
+  html.dark .border-slate-300 {
+    border-color: var(--bi-border-default) !important;
+  }
+
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: color-mix(in srgb, var(--bi-bg-canvas) 75%, var(--bi-bg-surface) 25%);
+    color: var(--bi-text-primary);
+    border-color: var(--bi-border-strong);
+  }
+
+  html.dark option {
+    background-color: var(--bi-bg-surface);
+    color: var(--bi-text-primary);
+  }
+
+  html.dark .recharts-cartesian-grid line {
+    stroke: var(--bi-border-default);
+  }
+
+  html.dark .recharts-default-tooltip {
+    background-color: var(--bi-bg-surface) !important;
+    border-color: var(--bi-border-strong) !important;
+    color: var(--bi-text-primary) !important;
+    border-radius: 0.625rem;
+  }
+}

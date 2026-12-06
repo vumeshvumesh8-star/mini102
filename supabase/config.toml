@@ -1,0 +1,22 @@
+# Supabase Production Configuration Reference for ClarionBI
+project_id = "clarionbi"
+
+[api]
+enabled = true
+schemas = ["public"]
+max_rows = 1000
+
+[auth]
+enabled = true
+site_url = "https://your-production-domain.com"
+additional_redirect_urls = [
+  "http://localhost:5173/reset-password",
+  "https://your-production-domain.com/reset-password",
+  "https://your-production-domain.com/login"
+]
+jwt_expiry = 3600
+enable_signup = true
+minimum_password_length = 8
+
+[functions.ai-assistant]
+verify_jwt = true
