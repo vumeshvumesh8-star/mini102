@@ -245,5 +245,15 @@ describe('Reference Dashboard, 7 Languages (incl. Kannada), Dark Theme, Right AI
     expect(await screen.findByText('Business Performance Overview')).toBeTruthy();
     expect(screen.getByText('Key Metrics (25 Business Metrics)')).toBeTruthy();
     expect(screen.getAllByText(/₹11,000/).length).toBeGreaterThan(0);
+
+    // Left sidebar no longer includes AI Business Assistant link, while Right AI panel has Mic button
+    const leftNav = screen.getByRole('navigation', { name: /Main navigation/i });
+    expect(leftNav.textContent).not.toMatch(/AI Business Assistant/i);
+    expect(screen.getByRole('button', { name: /Start voice microphone/i })).toBeTruthy();
+
+    // Switching from INR to USD converts ₹11,000 -> $127.9 (at default rate 86)
+    fireEvent.click(screen.getByRole('button', { name: /\$ USD/i }));
+    expect(screen.getAllByText(/\$127\.9|\$128/).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/USD to INR rate/i)).toBeTruthy();
   });
 });

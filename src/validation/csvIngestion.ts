@@ -90,6 +90,22 @@ export function parseCsvText(
   };
 }
 
+export function detectCsvCurrency(rawRows: Record<string, string>[]): 'INR' | 'USD' | null {
+  let inrHits = 0;
+  let usdHits = 0;
+  const sample = rawRows.slice(0, 50);
+  for (const row of sample) {
+    for (const val of Object.values(row)) {
+      if (typeof val !== 'string') continue;
+      if (/₹|\brs\.?\s*\d/i.test(val)) inrHits += 1;
+      if (/\$\s*\d/.test(val)) usdHits += 1;
+    }
+  }
+  if (inrHits > 0 && inrHits >= usdHits) return 'INR';
+  if (usdHits > 0 && usdHits > inrHits) return 'USD';
+  return null;
+}
+
 export function autoDetectDatasetType(
   headers: string[],
   fallbackType: DatasetCategory = 'sales_transactions'

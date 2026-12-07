@@ -84,15 +84,19 @@ export function SettingsPage() {
   const [userProfileError, setUserProfileError] = useState<string | null>(null);
   const [isSavingUser, setIsSavingUser] = useState(false);
 
-  // Business & financial year form state
-  const [businessName, setBusinessName] = useState(businessProfile.businessName);
-  const [industry, setIndustry] = useState(businessProfile.industry);
-  const [currency, setCurrency] = useState<CurrencyCode>(businessProfile.currency);
-  const [fiscalYearStart, setFiscalYearStart] = useState<number>(
-    businessProfile.fiscalYearStart ?? 1
-  );
-  const [dateFormat, setDateFormat] = useState<DateFormatOption>(workspacePreferences.dateFormat);
+  // Business & financial year draft edits (falls back to live workspace values when untouched)
+  const [draftBusinessName, setDraftBusinessName] = useState<string | null>(null);
+  const [draftIndustry, setDraftIndustry] = useState<string | null>(null);
+  const [draftCurrency, setDraftCurrency] = useState<CurrencyCode | null>(null);
+  const [draftFiscalYearStart, setDraftFiscalYearStart] = useState<number | null>(null);
+  const [draftDateFormat, setDraftDateFormat] = useState<DateFormatOption | null>(null);
   const [businessFormError, setBusinessFormError] = useState<string | null>(null);
+
+  const businessName = draftBusinessName ?? businessProfile.businessName;
+  const industry = draftIndustry ?? businessProfile.industry;
+  const currency = draftCurrency ?? businessProfile.currency;
+  const fiscalYearStart = draftFiscalYearStart ?? (businessProfile.fiscalYearStart ?? 1);
+  const dateFormat = draftDateFormat ?? workspacePreferences.dateFormat;
 
   // Feedback & confirmation modals
   const [feedbackBanner, setFeedbackBanner] = useState<{
@@ -166,8 +170,11 @@ export function SettingsPage() {
       dateFormat: parsed.data.dateFormat,
     });
 
-    setBusinessName(parsed.data.businessName);
-    setIndustry(parsed.data.industry);
+    setDraftBusinessName(null);
+    setDraftIndustry(null);
+    setDraftCurrency(null);
+    setDraftFiscalYearStart(null);
+    setDraftDateFormat(null);
     showSuccess(
       'Business & fiscal preferences updated',
       `Applied ${parsed.data.businessName} (${parsed.data.currency}, FY ${formatFiscalYearWindow(parsed.data.fiscalYearStart)}, Date: ${parsed.data.dateFormat}).`
@@ -176,7 +183,7 @@ export function SettingsPage() {
 
   function handleConfirmResetPreferences() {
     resetWorkspacePreferences();
-    setDateFormat('YYYY-MM-DD');
+    setDraftDateFormat(null);
     setConfirmResetOpen(false);
     showSuccess(
       'Display & notification preferences reset',
@@ -283,13 +290,13 @@ export function SettingsPage() {
                 <Input
                   label="Business Name"
                   value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
+                  onChange={(e) => setDraftBusinessName(e.target.value)}
                   required
                 />
                 <Input
                   label="Industry"
                   value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
+                  onChange={(e) => setDraftIndustry(e.target.value)}
                   required
                 />
               </div>
@@ -298,7 +305,7 @@ export function SettingsPage() {
                 <Select
                   label="Reporting Currency"
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  onChange={(e) => setDraftCurrency(e.target.value as CurrencyCode)}
                   options={[
                     { label: 'USD ($)', value: 'USD' },
                     { label: 'INR (₹)', value: 'INR' },
@@ -310,7 +317,7 @@ export function SettingsPage() {
                 <Select
                   label="Financial Year Start"
                   value={String(fiscalYearStart)}
-                  onChange={(e) => setFiscalYearStart(Number(e.target.value))}
+                  onChange={(e) => setDraftFiscalYearStart(Number(e.target.value))}
                   options={MONTH_OPTIONS}
                   helperText={`Fiscal cycle: ${formatFiscalYearWindow(fiscalYearStart)}`}
                 />
@@ -319,7 +326,7 @@ export function SettingsPage() {
               <Select
                 label="Date Display Format"
                 value={dateFormat}
-                onChange={(e) => setDateFormat(e.target.value as DateFormatOption)}
+                onChange={(e) => setDraftDateFormat(e.target.value as DateFormatOption)}
                 options={DATE_FORMAT_OPTIONS}
                 helperText={`Preview: ${formatDisplayDate('2026-11-30', dateFormat)}`}
               />
@@ -593,8 +600,8 @@ export function SettingsPage() {
               <span className="text-slate-600">LLM Secret Status</span>
               <span className="text-xs text-slate-700">
                 {isSupabaseConfigured
-                  ? 'Verified server-side per request (`LLM_API_KEY` secret)'
-                  : 'Requires Supabase project + `supabase secrets set LLM_API_KEY=...`'}
+                  ? 'Verified server-side per request (`GEMINI_API_KEY` / `LLM_API_KEY`)'
+                  : 'Requires Supabase project + `supabase secrets set GEMINI_API_KEY=...`'}
               </span>
             </div>
           </CardContent>
@@ -619,7 +626,7 @@ export function SettingsPage() {
               <li className="flex items-center gap-1.5 font-medium text-emerald-900">
                 <Lock className="h-3.5 w-3.5 shrink-0" /> Verified Safeguards:
               </li>
-              <li>• Row Level Security (`auth.uid()`) defined across all 18 application tables (`002`, `003`, `004`).</li>
+              <li>• Row Level Security (`auth.uid()`) defined across all 19 application tables (`002`, `003`, `004`).</li>
               <li>• CSV upload security checks: `.csv`/MIME check, 10 MB cap, 50,000-row limit, formula injection neutralization (`=`, `+`, `-`, `@`).</li>
               <li>• Public error sanitizer prevents leaking API keys, Bearer tokens, or raw SQL internals to UI alerts.</li>
             </ul>

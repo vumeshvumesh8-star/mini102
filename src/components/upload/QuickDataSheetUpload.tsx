@@ -7,6 +7,7 @@ import type { DatasetInfo } from '@/types/bi';
 import {
   autoDetectDatasetType,
   autoSuggestMapping,
+  detectCsvCurrency,
   parseCsvFile,
   validateAndTransformDataset,
 } from '@/validation/csvIngestion';
@@ -40,7 +41,7 @@ export function QuickDataSheetUpload({
 }: QuickDataSheetUploadProps) {
   const inputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { userDatasets, businessProfile, addUserDataset } = useWorkspace();
+  const { userDatasets, businessProfile, addUserDataset, updateCurrencyConversion } = useWorkspace();
 
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -80,6 +81,10 @@ export function QuickDataSheetUpload({
 
     try {
       const preview = await parseCsvFile(file, 'sales_transactions');
+      const detectedCurrency = detectCsvCurrency(preview.rawRows);
+      if (detectedCurrency) {
+        updateCurrencyConversion({ sourceCurrency: detectedCurrency });
+      }
       const detectedType = autoDetectDatasetType(preview.headers, 'sales_transactions');
       const mapping = autoSuggestMapping(preview.headers, detectedType);
 

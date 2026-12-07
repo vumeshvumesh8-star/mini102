@@ -93,6 +93,8 @@ export function DashboardPage() {
   const {
     businessProfile,
     updateBusinessProfile,
+    currencyConversion,
+    updateCurrencyConversion,
     workspacePreferences,
     activeDataset,
     activeAnalysisDatasets,
@@ -261,15 +263,11 @@ export function DashboardPage() {
     [scopedSalesRecords, activeAnalysisDatasets]
   );
 
-  const insights = useMemo(
-    () =>
-      buildDeterministicInsights(
-        dashboardMetrics,
-        categoryBreakdown,
-        productPerformance,
-        currency
-      ),
-    [dashboardMetrics, categoryBreakdown, productPerformance, currency]
+  const insights = buildDeterministicInsights(
+    dashboardMetrics,
+    categoryBreakdown,
+    productPerformance,
+    currency
   );
 
   const sparklineHeroCards = useMemo(() => {
@@ -356,7 +354,7 @@ export function DashboardPage() {
   }, [circleMode, categoryBreakdown, productPerformance]);
 
   // Real calculated data for Circular / Radial Graph Design cards
-  const circularCostProfitData = useMemo(() => {
+  const circularCostProfitData = (() => {
     const rev = dashboardMetrics.find((m) => m.id === 'revenue');
     const cogs = dashboardMetrics.find((m) => m.id === 'cogs');
     const gp = dashboardMetrics.find((m) => m.id === 'gross_profit');
@@ -381,7 +379,7 @@ export function DashboardPage() {
           : 'N/A',
       slices,
     };
-  }, [dashboardMetrics, currency, workspacePreferences.metrics]);
+  })();
 
   const circularMarginRings = useMemo(() => {
     const ids = [
@@ -496,7 +494,7 @@ export function DashboardPage() {
             <div
               role="group"
               aria-label="Revenue currency switch"
-              className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
             >
               <button
                 type="button"
@@ -522,6 +520,48 @@ export function DashboardPage() {
               >
                 $ USD
               </button>
+              <span className="hidden h-4 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
+              <label htmlFor="dash-source-currency" className="sr-only">
+                Sheet base currency
+              </label>
+              <select
+                id="dash-source-currency"
+                title="Original currency of your uploaded sheet"
+                value={currencyConversion.sourceCurrency}
+                onChange={(e) =>
+                  updateCurrencyConversion({
+                    sourceCurrency: e.target.value as 'INR' | 'USD',
+                    enabled: true,
+                  })
+                }
+                className="cursor-pointer bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-slate-600 focus:outline-none"
+              >
+                <option value="INR">Base: ₹ INR</option>
+                <option value="USD">Base: $ USD</option>
+              </select>
+              {currencyConversion.sourceCurrency !== currency && (
+                <label
+                  className="flex items-center gap-1 pr-1.5 text-[11px] text-slate-600"
+                  title="USD to INR conversion rate"
+                >
+                  <span>1$=₹</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    step={0.5}
+                    aria-label="USD to INR rate"
+                    value={currencyConversion.usdToInrRate}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val > 0) {
+                        updateCurrencyConversion({ enabled: true, usdToInrRate: val });
+                      }
+                    }}
+                    className="w-12 rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] font-semibold text-slate-800"
+                  />
+                </label>
+              )}
             </div>
             <QuickDataSheetUpload variant="button" buttonLabel={t.emptyState.uploadCsv} />
             <Link to="/calculations">

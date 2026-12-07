@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { CurrencyConversionConfig } from '@/lib/formatters';
 import type {
   BusinessProfile,
   BusinessRecord,
@@ -20,6 +21,9 @@ export interface WorkspaceContextValue {
 
   businessProfile: BusinessProfile;
   updateBusinessProfile: (next: Partial<BusinessProfile>) => void;
+
+  currencyConversion: CurrencyConversionConfig;
+  updateCurrencyConversion: (next: Partial<CurrencyConversionConfig>) => void;
 
   workspacePreferences: WorkspacePreferences;
   updateWorkspacePreferences: (next: Partial<WorkspacePreferences>) => void;

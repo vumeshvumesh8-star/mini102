@@ -4,6 +4,8 @@ import {
   Calculator,
   LogIn,
   MessageSquarePlus,
+  Mic,
+  MicOff,
   Send,
   ShieldAlert,
   Sparkles,
@@ -31,6 +33,7 @@ import {
 import { useAuth } from '@/context/useAuth';
 import { ALL_USER_DATASETS_ID } from '@/context/WorkspaceContext';
 import { useWorkspace } from '@/context/useWorkspace';
+import { useSpeechInput } from '@/hooks/useSpeechInput';
 import { getTranslations } from '@/i18n/translations';
 import { supabase } from '@/lib/supabase';
 import {
@@ -92,6 +95,14 @@ export function AiAssistantPage() {
   const [prompt, setPrompt] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+
+  const {
+    isListening,
+    micError,
+    toggleListening,
+  } = useSpeechInput(workspacePreferences.language, (spoken) => {
+    setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+  });
 
   // Load persisted AI conversations from Supabase when authenticated
   useEffect(() => {
@@ -527,24 +538,48 @@ export function AiAssistantPage() {
                 )}
               </div>
 
-              <form onSubmit={handleFormSubmit} className="flex gap-2">
-                <div className="flex-1">
-                  <Input
-                    aria-label="Ask the AI Business Assistant"
-                    placeholder="Ask about revenue, EBITDA, margins, risks, or What-If scenarios..."
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                  />
+              <form onSubmit={handleFormSubmit} className="space-y-2">
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <Input
+                      aria-label="Ask the AI Business Assistant"
+                      placeholder="Ask about revenue, EBITDA, margins, risks, or What-If scenarios..."
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant={isListening ? 'danger' : 'outline'}
+                    onClick={toggleListening}
+                    disabled={isSending}
+                    aria-label={isListening ? 'Stop voice input' : 'Start voice microphone'}
+                    title={isListening ? 'Stop listening' : 'Speak your question'}
+                    leftIcon={
+                      isListening ? (
+                        <MicOff className="h-4 w-4 animate-pulse" />
+                      ) : (
+                        <Mic className="h-4 w-4" />
+                      )
+                    }
+                  >
+                    {isListening ? 'Listening...' : 'Mic'}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    isLoading={isSending}
+                    disabled={!prompt.trim()}
+                    leftIcon={<Send className="h-4 w-4" />}
+                  >
+                    Ask
+                  </Button>
                 </div>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isLoading={isSending}
-                  disabled={!prompt.trim()}
-                  leftIcon={<Send className="h-4 w-4" />}
-                >
-                  Ask
-                </Button>
+                {micError && (
+                  <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {micError}
+                  </p>
+                )}
               </form>
             </CardContent>
           </Card>

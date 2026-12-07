@@ -2,7 +2,6 @@ import {
   Activity,
   BarChart3,
   BookOpen,
-  Bot,
   Database,
   FileSpreadsheet,
   LayoutDashboard,
@@ -47,12 +46,6 @@ export const APP_NAV_ITEMS: NavItem[] = [
     label: 'What-If Analysis',
     path: '/what-if',
     icon: SlidersHorizontal,
-    section: 'intelligence',
-  },
-  {
-    label: 'AI Business Assistant',
-    path: '/ai-assistant',
-    icon: Bot,
     section: 'intelligence',
   },
   {

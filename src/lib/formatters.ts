@@ -12,6 +12,67 @@ const CURRENCY_LOCALE_MAP: Record<CurrencyCode, string> = {
   GBP: 'en-GB',
 };
 
+export interface CurrencyConversionConfig {
+  enabled: boolean;
+  sourceCurrency: CurrencyCode;
+  usdToInrRate: number;
+}
+
+const DEFAULT_RATES_TO_USD: Record<CurrencyCode, number> = {
+  USD: 1,
+  INR: 1 / 86,
+  EUR: 1 / 0.92,
+  GBP: 1 / 0.79,
+};
+
+let activeCurrencyConversion: CurrencyConversionConfig = {
+  enabled: false,
+  sourceCurrency: 'INR',
+  usdToInrRate: 86,
+};
+
+export function setActiveCurrencyConversion(config: CurrencyConversionConfig) {
+  activeCurrencyConversion = {
+    enabled: config.enabled,
+    sourceCurrency: config.sourceCurrency,
+    usdToInrRate:
+      Number.isFinite(config.usdToInrRate) && config.usdToInrRate > 0 ? config.usdToInrRate : 86,
+  };
+}
+
+export function getActiveCurrencyConversion(): CurrencyConversionConfig {
+  return activeCurrencyConversion;
+}
+
+export function convertCurrencyAmount(
+  value: number,
+  targetCurrency: CurrencyCode,
+  conversion: CurrencyConversionConfig = activeCurrencyConversion
+): number {
+  if (!Number.isFinite(value) || !conversion.enabled) return value;
+  const from = conversion.sourceCurrency;
+  if (from === targetCurrency) return value;
+
+  const rateInrPerUsd =
+    Number.isFinite(conversion.usdToInrRate) && conversion.usdToInrRate > 0
+      ? conversion.usdToInrRate
+      : 86;
+
+  if (from === 'USD' && targetCurrency === 'INR') {
+    return value * rateInrPerUsd;
+  }
+  if (from === 'INR' && targetCurrency === 'USD') {
+    return value / rateInrPerUsd;
+  }
+
+  const fromToUsd = from === 'INR' ? 1 / rateInrPerUsd : DEFAULT_RATES_TO_USD[from];
+  const targetToUsd =
+    targetCurrency === 'INR' ? 1 / rateInrPerUsd : DEFAULT_RATES_TO_USD[targetCurrency];
+
+  const amountInUsd = value * fromToUsd;
+  return amountInUsd / targetToUsd;
+}
+
 const MONTH_NAMES_SHORT = [
   'Jan',
   'Feb',
@@ -33,14 +94,15 @@ export function formatCurrency(
   compact = false,
   decimals?: number
 ): string {
-  const maxFrac = decimals ?? (compact ? 1 : 0);
+  const displayValue = convertCurrencyAmount(value, currency);
+  const maxFrac = decimals ?? (compact ? 1 : currency === 'USD' && Math.abs(displayValue) < 100 && !Number.isInteger(displayValue) ? 2 : 0);
   return new Intl.NumberFormat(CURRENCY_LOCALE_MAP[currency], {
     style: 'currency',
     currency,
     notation: compact ? 'compact' : 'standard',
     maximumFractionDigits: maxFrac,
     minimumFractionDigits: compact ? 0 : decimals ?? 0,
-  }).format(value);
+  }).format(displayValue);
 }
 
 export function formatNumber(value: number, decimals = 0): string {

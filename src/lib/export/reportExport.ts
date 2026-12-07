@@ -248,6 +248,10 @@ export function exportReportToExcel(doc: GeneratedReportDocument): string {
   return filename;
 }
 
+function toPdfSafeText(value: string): string {
+  return value.replace(/₹\s*/g, 'Rs. ');
+}
+
 export function exportReportToPdf(
   doc: GeneratedReportDocument,
   chartPngDataUrl?: string | null
@@ -283,7 +287,13 @@ export function exportReportToPdf(
     autoTable(pdf, {
       startY: cursorY,
       head: [['KPI', 'Value', 'Kind', 'Delta', 'Formula']],
-      body: doc.kpis.map((k) => [k.name, k.value, k.kind, k.delta, k.formula]),
+      body: doc.kpis.map((k) => [
+        toPdfSafeText(k.name),
+        toPdfSafeText(k.value),
+        k.kind,
+        toPdfSafeText(k.delta),
+        toPdfSafeText(k.formula),
+      ]),
       styles: { fontSize: 8, cellPadding: 4 },
       headStyles: { fillColor: [37, 77, 228], textColor: 255 },
       alternateRowStyles: { fillColor: [248, 250, 252] },
@@ -309,7 +319,12 @@ export function exportReportToPdf(
     autoTable(pdf, {
       startY: cursorY,
       head: [['Comparison Item', 'Current', 'Previous', 'Change']],
-      body: doc.comparisonRows.map((c) => [c.label, c.current, c.previous, c.change]),
+      body: doc.comparisonRows.map((c) => [
+        toPdfSafeText(c.label),
+        toPdfSafeText(c.current),
+        toPdfSafeText(c.previous),
+        toPdfSafeText(c.change),
+      ]),
       styles: { fontSize: 8, cellPadding: 4 },
       headStyles: { fillColor: [15, 23, 42], textColor: 255 },
     });
@@ -321,7 +336,7 @@ export function exportReportToPdf(
     autoTable(pdf, {
       startY: cursorY,
       head: [doc.tableHeaders],
-      body: doc.tableRows.map((r) => r.map((cell) => String(cell))),
+      body: doc.tableRows.map((r) => r.map((cell) => toPdfSafeText(String(cell)))),
       styles: { fontSize: 7.5, cellPadding: 3.5 },
       headStyles: { fillColor: [37, 77, 228], textColor: 255 },
     });
@@ -333,7 +348,11 @@ export function exportReportToPdf(
     autoTable(pdf, {
       startY: cursorY,
       head: [['Insight / Alert', 'Source', 'Details']],
-      body: doc.insights.map((i) => [i.title, i.source, i.detail]),
+      body: doc.insights.map((i) => [
+        toPdfSafeText(i.title),
+        toPdfSafeText(i.source),
+        toPdfSafeText(i.detail),
+      ]),
       styles: { fontSize: 8, cellPadding: 4 },
       headStyles: { fillColor: [5, 150, 105], textColor: 255 },
     });

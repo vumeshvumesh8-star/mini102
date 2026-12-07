@@ -73,12 +73,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_businesses_updated_at') THEN
     CREATE TRIGGER trg_businesses_updated_at
   BEFORE UPDATE ON public.businesses
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
   END IF;
 END $$;
-
--- ----------------------------------------------------------------------------
--- 3. datasets
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.datasets (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -222,7 +218,6 @@ DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_income_statements_updated_at') THEN
     CREATE TRIGGER trg_income_statements_updated_at
-  BEFORE UPDATE ON public.income_statements
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
   END IF;
 END $$;

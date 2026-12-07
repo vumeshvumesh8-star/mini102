@@ -39,6 +39,7 @@ import {
 import {
   autoDetectDatasetType,
   autoSuggestMapping,
+  detectCsvCurrency,
   downloadErrorReportCsv,
   parseCsvFile,
   validateAndTransformDataset,
@@ -61,6 +62,7 @@ export function DataUploadPage() {
     addUserDataset,
     renameUserDataset,
     deleteUserDataset,
+    updateCurrencyConversion,
   } = useWorkspace();
 
   // Upload workflow state
@@ -155,6 +157,10 @@ export function DataUploadPage() {
 
     try {
       const preview = await parseCsvFile(file, datasetType);
+      const detectedCurrency = detectCsvCurrency(preview.rawRows);
+      if (detectedCurrency) {
+        updateCurrencyConversion({ sourceCurrency: detectedCurrency });
+      }
       const effectiveType = reimportTargetId
         ? datasetType
         : autoDetectDatasetType(preview.headers, datasetType);

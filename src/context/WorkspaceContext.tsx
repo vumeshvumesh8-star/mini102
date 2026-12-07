@@ -6,6 +6,10 @@ import {
 } from '@/analytics/inputExtractor';
 import { computeAll25Metrics } from '@/analytics/metricEngine';
 import { useAuth } from '@/context/useAuth';
+import {
+  setActiveCurrencyConversion,
+  type CurrencyConversionConfig,
+} from '@/lib/formatters';
 import { supabase } from '@/lib/supabase';
 import {
   deleteDatasetFromDb,
@@ -56,6 +60,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 export const ALL_USER_DATASETS_ID = '__all_user_datasets__';
 const LOCAL_PREFS_STORAGE_KEY = 'clarionbi.workspace_preferences.v1';
 const LOCAL_PROFILE_STORAGE_KEY = 'clarionbi.business_profile.v1';
+const LOCAL_CURRENCY_CONV_STORAGE_KEY = 'clarionbi.currency_conversion.v1';
 const LOCAL_DATASETS_STORAGE_KEY = 'clarionbi.local_datasets.v1';
 const LOCAL_SELECTED_DS_KEY = 'clarionbi.selected_dataset.v1';
 const VALID_THEMES = new Set(['dark', 'light', 'ocean', 'emerald', 'sunset']);
@@ -67,6 +72,38 @@ const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   currency: 'INR',
   fiscalYearStart: 1,
 };
+
+const DEFAULT_CURRENCY_CONVERSION: CurrencyConversionConfig = {
+  enabled: true,
+  sourceCurrency: 'INR',
+  usdToInrRate: 86,
+};
+
+function readStoredCurrencyConversion(): CurrencyConversionConfig {
+  if (typeof window === 'undefined') return DEFAULT_CURRENCY_CONVERSION;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CURRENCY_CONV_STORAGE_KEY);
+    if (!raw) return DEFAULT_CURRENCY_CONVERSION;
+    const parsed = JSON.parse(raw) as Partial<CurrencyConversionConfig>;
+    const src =
+      parsed.sourceCurrency && VALID_CURRENCIES.has(parsed.sourceCurrency)
+        ? parsed.sourceCurrency
+        : DEFAULT_CURRENCY_CONVERSION.sourceCurrency;
+    const rate =
+      typeof parsed.usdToInrRate === 'number' &&
+      Number.isFinite(parsed.usdToInrRate) &&
+      parsed.usdToInrRate > 0
+        ? parsed.usdToInrRate
+        : DEFAULT_CURRENCY_CONVERSION.usdToInrRate;
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+      sourceCurrency: src,
+      usdToInrRate: rate,
+    };
+  } catch {
+    return DEFAULT_CURRENCY_CONVERSION;
+  }
+}
 
 function readStoredBusinessProfile(): BusinessProfile {
   if (typeof window === 'undefined') return DEFAULT_BUSINESS_PROFILE;
@@ -153,6 +190,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
     readStoredBusinessProfile()
   );
+  const [currencyConversion, setCurrencyConversion] = useState<CurrencyConversionConfig>(() => {
+    const initial = readStoredCurrencyConversion();
+    setActiveCurrencyConversion(initial);
+    return initial;
+  });
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>(() =>
     readStoredPreferences()
   );
@@ -200,10 +242,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     async function hydrateFromSupabase() {
       if (!user) return;
       try {
+        const storedProfile = readStoredBusinessProfile();
         const business = await ensureUserBusiness(user, {
           businessName: 'My Small Business',
           industry: 'Small Business & Retail',
-          currency: 'USD',
+          currency: storedProfile.currency,
         });
         if (!isMounted || !business) return;
 
@@ -390,6 +433,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
     },
     [activeBusinessId, addNotification]
+  );
+
+  const updateCurrencyConversion = useCallback(
+    (next: Partial<CurrencyConversionConfig>) => {
+      setCurrencyConversion((prev) => {
+        const merged: CurrencyConversionConfig = {
+          enabled: next.enabled ?? prev.enabled,
+          sourceCurrency: next.sourceCurrency ?? prev.sourceCurrency,
+          usdToInrRate:
+            typeof next.usdToInrRate === 'number' &&
+            Number.isFinite(next.usdToInrRate) &&
+            next.usdToInrRate > 0
+              ? next.usdToInrRate
+              : prev.usdToInrRate,
+        };
+        setActiveCurrencyConversion(merged);
+        try {
+          window.localStorage.setItem(LOCAL_CURRENCY_CONV_STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+        return merged;
+      });
+    },
+    []
   );
 
   const selectDataset = useCallback((datasetId: string) => {
@@ -758,6 +826,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       updateUserProfile,
       businessProfile,
       updateBusinessProfile,
+      currencyConversion,
+      updateCurrencyConversion,
       workspacePreferences,
       updateWorkspacePreferences,
       resetWorkspacePreferences,
@@ -796,6 +866,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       updateUserProfile,
       businessProfile,
       updateBusinessProfile,
+      currencyConversion,
+      updateCurrencyConversion,
       workspacePreferences,
       updateWorkspacePreferences,
       resetWorkspacePreferences,

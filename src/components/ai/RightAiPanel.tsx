@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bot,
@@ -9,6 +9,8 @@ import {
   ExternalLink,
   LogIn,
   Maximize2,
+  Mic,
+  MicOff,
   Send,
   ShieldAlert,
   Trash2,
@@ -19,6 +21,7 @@ import { Button, ConfirmDialog, Modal } from '@/components/ui';
 import { QuickDataSheetUpload } from '@/components/upload/QuickDataSheetUpload';
 import { useAuth } from '@/context/useAuth';
 import { useWorkspace } from '@/context/useWorkspace';
+import { useSpeechInput } from '@/hooks/useSpeechInput';
 import { getTranslations } from '@/i18n/translations';
 import { formatMetricValue } from '@/lib/formatters';
 import { supabase } from '@/lib/supabase';
@@ -55,30 +58,36 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
   const [copiedId, setCopiedId] = useState(false);
   const [lastEdgeOffline, setLastEdgeOffline] = useState(false);
 
-  const headlineSummary = useMemo(() => {
-    const rev = computedMetrics.find((m) => m.id === 'revenue');
-    const gpMargin = computedMetrics.find((m) => m.id === 'gross_profit_margin');
-    return {
-      revenue:
-        rev?.status === 'computed'
-          ? formatMetricValue(
-              rev.value,
-              rev.unit,
-              businessProfile.currency,
-              workspacePreferences.metrics
-            )
-          : 'N/A',
-      margin:
-        gpMargin?.status === 'computed'
-          ? formatMetricValue(
-              gpMargin.value,
-              gpMargin.unit,
-              businessProfile.currency,
-              workspacePreferences.metrics
-            )
-          : 'N/A',
-    };
-  }, [computedMetrics, businessProfile.currency, workspacePreferences.metrics]);
+  const {
+    isListening,
+    micError,
+    toggleListening,
+  } = useSpeechInput(workspacePreferences.language, (spoken) => {
+    setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+  });
+
+  const rev = computedMetrics.find((m) => m.id === 'revenue');
+  const gpMargin = computedMetrics.find((m) => m.id === 'gross_profit_margin');
+  const headlineSummary = {
+    revenue:
+      rev?.status === 'computed'
+        ? formatMetricValue(
+            rev.value,
+            rev.unit,
+            businessProfile.currency,
+            workspacePreferences.metrics
+          )
+        : 'N/A',
+    margin:
+      gpMargin?.status === 'computed'
+        ? formatMetricValue(
+            gpMargin.value,
+            gpMargin.unit,
+            businessProfile.currency,
+            workspacePreferences.metrics
+          )
+        : 'N/A',
+  };
 
   const statusMeta = !supabase
     ? { dot: 'bg-amber-500', label: t.aiPanel.statusSetupNeeded }
@@ -215,7 +224,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
         {!supabase && (
           <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
             <strong>AI Key Unconfigured:</strong> Configure Supabase &amp; server{' '}
-            <code>LLM_API_KEY</code> secret for live responses (never simulated).
+            <code>GEMINI_API_KEY</code> secret for live responses (never simulated).
           </div>
         )}
 
@@ -360,6 +369,25 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               disabled={isSending}
               className="w-full resize-none bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
+            <button
+              type="button"
+              onClick={toggleListening}
+              disabled={isSending}
+              aria-label={isListening ? 'Stop voice input' : 'Start voice microphone'}
+              title={isListening ? 'Stop listening' : 'Speak your question'}
+              className={[
+                'shrink-0 cursor-pointer rounded-lg border p-1.5 transition-colors',
+                isListening
+                  ? 'animate-pulse border-red-400 bg-red-500/15 text-red-600'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              ].join(' ')}
+            >
+              {isListening ? (
+                <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
             <Button
               type="submit"
               variant="primary"
@@ -372,6 +400,11 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
+          {micError && (
+            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              {micError}
+            </p>
+          )}
         </form>
 
         <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500">
