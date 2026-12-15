@@ -63,8 +63,9 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
-  Modal,
+  PopOutButton,
   Select,
   type TableColumn,
 } from '@/components/ui';
@@ -102,6 +103,7 @@ export function DashboardPage() {
     clvAssumptions,
     filteredRecords,
     computedMetrics,
+    openRightAiPanel,
   } = useWorkspace();
 
   const [activeCategoryTab, setActiveCategoryTab] = useState<MetricDomain | 'all'>(
@@ -113,7 +115,22 @@ export function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [inspectedMetric, setInspectedMetric] = useState<MetricResult | null>(null);
   const [popOutChart, setPopOutChart] = useState<
-    'financial_circle' | 'margin_circle' | 'product_circle' | 'overview_line' | null
+    | 'financial_circle'
+    | 'margin_circle'
+    | 'product_circle'
+    | 'overview_line'
+    | 'key_metrics'
+    | 'recent_insights'
+    | 'revenue_trend'
+    | 'profit_trend'
+    | 'ebitda_trend'
+    | 'comparison'
+    | 'sales_by_product'
+    | 'sales_by_category'
+    | 'customer_perf'
+    | 'inventory_perf'
+    | 'recent_activity'
+    | null
   >(null);
   const [circleMode, setCircleMode] = useState<'product' | 'category'>('product');
 
@@ -244,8 +261,8 @@ export function DashboardPage() {
   );
 
   const categoryBreakdown = useMemo(
-    () => buildCategoryBreakdown(scopedSalesRecords),
-    [scopedSalesRecords]
+    () => buildCategoryBreakdown(scopedSalesRecords, productRows),
+    [scopedSalesRecords, productRows]
   );
 
   const productPerformance = useMemo(
@@ -569,11 +586,15 @@ export function DashboardPage() {
                 {t.dashboard.formulaDocs}
               </Button>
             </Link>
-            <Link to="/ai-assistant">
-              <Button variant="primary" size="sm" leftIcon={<Bot className="h-4 w-4" />}>
-                {t.dashboard.askAiAssistant}
-              </Button>
-            </Link>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={<Bot className="h-4 w-4" />}
+              onClick={openRightAiPanel}
+            >
+              {t.dashboard.askAiAssistant}
+            </Button>
           </>
         }
       />
@@ -692,6 +713,7 @@ export function DashboardPage() {
                     onChange={(e) => setGranularity(e.target.value as TimeGranularity)}
                     className="h-8 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800"
                   >
+                    <option value="daily">{t.dashboard.daily}</option>
                     <option value="monthly">{t.dashboard.monthly}</option>
                     <option value="quarterly">{t.dashboard.quarterly}</option>
                     <option value="yearly">{t.dashboard.yearly}</option>
@@ -865,12 +887,19 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.keyMetricsTitle}</CardTitle>
                   <CardDescription>{t.dashboard.keyMetricsDesc}</CardDescription>
                 </div>
-                <Link
-                  to="/analytics"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bi-brand-primary)] hover:underline"
-                >
-                  {t.dashboard.viewAll} <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    to="/analytics"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bi-brand-primary)] hover:underline"
+                  >
+                    {t.dashboard.viewAll} <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutChart('key_metrics')}
+                    ariaLabel="Pop out Key Metrics"
+                  />
+                </div>
               </CardHeader>
               <CardContent>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -921,12 +950,19 @@ export function DashboardPage() {
                   <Lightbulb className="h-4 w-4 text-amber-400" aria-hidden="true" />
                   <CardTitle>{t.dashboard.recentInsightsTitle}</CardTitle>
                 </div>
-                <Link
-                  to="/performance"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bi-brand-primary)] hover:underline"
-                >
-                  {t.dashboard.viewDetails} <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    to="/performance"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bi-brand-primary)] hover:underline"
+                  >
+                    {t.dashboard.viewDetails} <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutChart('recent_insights')}
+                    ariaLabel="Pop out Recent Insights"
+                  />
+                </div>
               </CardHeader>
               <CardContent className="space-y-2.5">
                 {insights.length === 0 ? (
@@ -1321,6 +1357,11 @@ export function DashboardPage() {
                   </CardTitle>
                   <CardDescription>{t.dashboard.revenueTrendDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('revenue_trend')}
+                  ariaLabel="Pop out Revenue Trend"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {periodSeries.length === 0 ? (
@@ -1369,6 +1410,11 @@ export function DashboardPage() {
                   </CardTitle>
                   <CardDescription>{t.dashboard.profitTrendDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('profit_trend')}
+                  ariaLabel="Pop out Profit Trend"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {periodSeries.length === 0 ? (
@@ -1423,7 +1469,14 @@ export function DashboardPage() {
                   </CardTitle>
                   <CardDescription>{t.dashboard.ebitdaTrendDesc}</CardDescription>
                 </div>
-                {!hasExplicitEbitdaSeries && <Badge tone="warning">N/A</Badge>}
+                <div className="flex items-center gap-2">
+                  {!hasExplicitEbitdaSeries && <Badge tone="warning">N/A</Badge>}
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutChart('ebitda_trend')}
+                    ariaLabel="Pop out EBITDA Trend"
+                  />
+                </div>
               </CardHeader>
               <CardContent className="h-72">
                 {!hasExplicitEbitdaSeries ? (
@@ -1469,6 +1522,11 @@ export function DashboardPage() {
                   </CardTitle>
                   <CardDescription>{t.dashboard.comparisonDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('comparison')}
+                  ariaLabel="Pop out Comparison Chart"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {periodSeries.length === 0 ? (
@@ -1513,11 +1571,18 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.salesByProductTitle}</CardTitle>
                   <CardDescription>{t.dashboard.salesByProductDesc}</CardDescription>
                 </div>
-                <Link to="/performance">
-                  <Button variant="ghost" size="sm" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
-                    {t.dashboard.deepDive}
-                  </Button>
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link to="/performance">
+                    <Button variant="ghost" size="sm" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
+                      {t.dashboard.deepDive}
+                    </Button>
+                  </Link>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutChart('sales_by_product')}
+                    ariaLabel="Pop out Sales by Product"
+                  />
+                </div>
               </CardHeader>
               <CardContent className="h-72">
                 {productPerformance.length === 0 ? (
@@ -1564,6 +1629,11 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.salesByCategoryTitle}</CardTitle>
                   <CardDescription>{t.dashboard.salesByCategoryDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('sales_by_category')}
+                  ariaLabel="Pop out Sales by Category"
+                />
               </CardHeader>
               <CardContent>
                 {categoryBreakdown.length === 0 ? (
@@ -1628,6 +1698,11 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.customerPerfTitle}</CardTitle>
                   <CardDescription>{t.dashboard.customerPerfDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('customer_perf')}
+                  ariaLabel="Pop out Customer Performance"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {customerPerformance.length === 0 ? (
@@ -1664,6 +1739,11 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.inventoryPerfTitle}</CardTitle>
                   <CardDescription>{t.dashboard.inventoryPerfDesc}</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutChart('inventory_perf')}
+                  ariaLabel="Pop out Inventory Performance"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {inventoryPerformance.length === 0 ? (
@@ -1708,11 +1788,18 @@ export function DashboardPage() {
                   <CardTitle>{t.dashboard.recentActivityTitle}</CardTitle>
                   <CardDescription>{t.dashboard.recentActivityDesc}</CardDescription>
                 </div>
-                <Link to="/data-upload">
-                  <Button variant="ghost" size="sm">
-                    {t.dashboard.manageData}
-                  </Button>
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link to="/data-upload">
+                    <Button variant="ghost" size="sm">
+                      {t.dashboard.manageData}
+                    </Button>
+                  </Link>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutChart('recent_activity')}
+                    ariaLabel="Pop out Recent Activity"
+                  />
+                </div>
               </CardHeader>
               <CardContent>
                 <DataTable
@@ -1770,16 +1857,18 @@ export function DashboardPage() {
                     </div>
                   ))
                 )}
-                <Link to="/ai-assistant" className="block pt-1">
+                <div className="pt-1">
                   <Button
+                    type="button"
                     variant="outline"
                     size="sm"
                     fullWidth
                     leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                    onClick={openRightAiPanel}
                   >
                     {t.dashboard.askAiExplainMore}
                   </Button>
-                </Link>
+                </div>
               </CardContent>
             </Card>
           </section>
@@ -1792,133 +1881,232 @@ export function DashboardPage() {
         onClose={() => setInspectedMetric(null)}
       />
 
-      {/* Pop-Out Modal for Enlarged Circular & Overview Graphs */}
-      <Modal
+      {/* Pop-Out Modal for All Dashboard Charts, Tables & Feature Cards */}
+      <FeaturePopOutModal
         isOpen={popOutChart !== null}
         onClose={() => setPopOutChart(null)}
         title={
-          popOutChart === 'overview_line'
-            ? 'Business Performance Overview — Pop-Out View'
-            : popOutChart === 'financial_circle'
-              ? 'Financial Split Circle — Pop-Out View'
-              : popOutChart === 'margin_circle'
-                ? 'Profitability Circle Rings — Pop-Out View'
-                : 'Revenue Share Circle — Pop-Out View'
+          (
+            {
+              overview_line: 'Business Performance Overview — Pop-Out View',
+              financial_circle: 'Financial Split Circle — Pop-Out View',
+              margin_circle: 'Profitability Circle Rings — Pop-Out View',
+              product_circle: 'Revenue Share Circle — Pop-Out View',
+              key_metrics: `${t.dashboard.keyMetricsTitle} — Pop-Out View`,
+              recent_insights: `${t.dashboard.recentInsightsTitle} — Pop-Out View`,
+              revenue_trend: `${t.dashboard.revenueTrendTitle} (${granularityLabel}) — Pop-Out View`,
+              profit_trend: `${t.dashboard.profitTrendTitle} (${granularityLabel}) — Pop-Out View`,
+              ebitda_trend: `${t.dashboard.ebitdaTrendTitle} (${granularityLabel}) — Pop-Out View`,
+              comparison: `${t.dashboard.comparisonTitle} (${granularityLabel}) — Pop-Out View`,
+              sales_by_product: `${t.dashboard.salesByProductTitle} — Pop-Out View`,
+              sales_by_category: `${t.dashboard.salesByCategoryTitle} — Pop-Out View`,
+              customer_perf: `${t.dashboard.customerPerfTitle} — Pop-Out View`,
+              inventory_perf: `${t.dashboard.inventoryPerfTitle} — Pop-Out View`,
+              recent_activity: `${t.dashboard.recentActivityTitle} — Pop-Out View`,
+            } as const
+          )[popOutChart ?? 'overview_line']
         }
-        description="Enlarged interactive chart computed from validated business records."
-        size="lg"
+        description="Enlarged interactive view computed from validated business records."
+        popoutPath="/dashboard"
       >
-        <div className="h-96">
-          {popOutChart === 'overview_line' && periodSeries.length > 0 && (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={periodSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#94a3b8' }} />
-                <YAxis
-                  tick={{ fontSize: 12, fill: '#94a3b8' }}
-                  tickFormatter={(val: number) => formatCurrency(val, currency, true)}
-                />
-                <Tooltip
-                  formatter={(val) =>
-                    typeof val === 'number' ? formatCurrency(val, currency) : String(val)
-                  }
-                />
-                <Legend />
-                <Area
-                  type="monotone"
-                  dataKey="revenue"
-                  name="Revenue"
-                  stroke="#38bdf8"
-                  strokeWidth={2.5}
-                  fill="#38bdf822"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="netProfit"
-                  name="Profit"
-                  stroke="#a855f7"
-                  strokeWidth={2.5}
-                  fill="#a855f722"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
-          {popOutChart === 'financial_circle' && circularCostProfitData.slices.length > 0 && (
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={circularCostProfitData.slices}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={85}
-                  outerRadius={135}
-                  paddingAngle={3}
-                  label
-                >
-                  {circularCostProfitData.slices.map((s) => (
-                    <Cell key={s.name} fill={s.fill} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(val) =>
-                    typeof val === 'number' ? formatCurrency(val, currency) : String(val)
-                  }
-                />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-          {popOutChart === 'margin_circle' && circularMarginRings.length > 0 && (
-            <ResponsiveContainer width="100%" height="100%">
-              <RadialBarChart
-                cx="50%"
-                cy="50%"
-                innerRadius="22%"
-                outerRadius="95%"
-                barSize={20}
-                data={circularMarginRings}
-                startAngle={90}
-                endAngle={-270}
-              >
-                <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
-                <RadialBar background dataKey="value" cornerRadius={10} isAnimationActive={false} />
-                <Tooltip
-                  formatter={(_val, _name, item) => {
-                    const payload = item?.payload as { rawPct?: number } | undefined;
-                    return payload?.rawPct !== undefined ? `${payload.rawPct.toFixed(1)}%` : 'N/A';
-                  }}
-                />
-                <Legend />
-              </RadialBarChart>
-            </ResponsiveContainer>
-          )}
-          {popOutChart === 'product_circle' && productPerformance.length > 0 && (
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={productPerformance.slice(0, 8)}
-                  dataKey="revenue"
-                  nameKey="productName"
-                  innerRadius={80}
-                  outerRadius={135}
-                  paddingAngle={2}
-                  label
-                >
-                  {productPerformance.slice(0, 8).map((p, idx) => (
-                    <Cell key={p.productName} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(val) =>
-                    typeof val === 'number' ? formatCurrency(val, currency) : String(val)
-                  }
-                />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-        </div>
-      </Modal>
+        {(popOutChart === 'key_metrics' || popOutChart === 'recent_insights' || popOutChart === 'recent_activity') ? (
+          <div>
+            {popOutChart === 'key_metrics' && (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {keySummaryMetrics.map((m) => (
+                  <button
+                    key={`pop-${m.id}`}
+                    type="button"
+                    onClick={() => setInspectedMetric(m)}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left hover:border-[var(--bi-brand-primary)]"
+                  >
+                    <p className="text-xs font-medium text-slate-600">{m.name}</p>
+                    <p className="mt-1 text-xl font-bold text-slate-900">
+                      {m.status === 'computed'
+                        ? formatMetricValue(m.value, m.unit, currency, workspacePreferences.metrics)
+                        : 'N/A'}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">{m.formula}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+            {popOutChart === 'recent_insights' && (
+              <div className="space-y-2.5">
+                {insights.map((ins) => (
+                  <div key={`pop-${ins.title}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                    <p className="font-semibold text-slate-900">{ins.title}</p>
+                    <p className="mt-1 text-slate-600">{ins.summary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {popOutChart === 'recent_activity' && (
+              <DataTable
+                columns={activityColumns}
+                data={recentActivity}
+                rowKey={(row) => `pop-${row.id}`}
+                initialSortKey="date"
+                initialSortDirection="desc"
+              />
+            )}
+          </div>
+        ) : (
+          <div className="h-[58vh] min-h-[360px]">
+            {popOutChart === 'overview_line' && periodSeries.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={periodSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#94a3b8' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#38bdf8" strokeWidth={2.5} fill="#38bdf822" />
+                  <Area type="monotone" dataKey="netProfit" name="Profit" stroke="#a855f7" strokeWidth={2.5} fill="#a855f722" />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'financial_circle' && circularCostProfitData.slices.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={circularCostProfitData.slices} dataKey="value" nameKey="name" innerRadius={85} outerRadius={135} paddingAngle={3} label>
+                    {circularCostProfitData.slices.map((s) => (
+                      <Cell key={s.name} fill={s.fill} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'margin_circle' && circularMarginRings.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <RadialBarChart cx="50%" cy="50%" innerRadius="22%" outerRadius="95%" barSize={20} data={circularMarginRings} startAngle={90} endAngle={-270}>
+                  <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
+                  <RadialBar background dataKey="value" cornerRadius={10} isAnimationActive={false} />
+                  <Tooltip
+                    formatter={(_val, _name, item) => {
+                      const payload = item?.payload as { rawPct?: number } | undefined;
+                      return payload?.rawPct !== undefined ? `${payload.rawPct.toFixed(1)}%` : 'N/A';
+                    }}
+                  />
+                  <Legend />
+                </RadialBarChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'product_circle' && productPerformance.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={productPerformance.slice(0, 8)} dataKey="revenue" nameKey="productName" innerRadius={80} outerRadius={135} paddingAngle={2} label>
+                    {productPerformance.slice(0, 8).map((p, idx) => (
+                      <Cell key={p.productName} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'revenue_trend' && periodSeries.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={periodSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#254de4" strokeWidth={2.5} fill="#254de422" />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'profit_trend' && periodSeries.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={periodSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                  <Line type="monotone" dataKey="grossProfit" name="Gross Profit" stroke="#10b981" strokeWidth={2.5} dot={false} />
+                  <Line type="monotone" dataKey="netProfit" name="Net Profit" stroke="#254de4" strokeWidth={2.5} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'ebitda_trend' && hasExplicitEbitdaSeries && (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={periodSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Area type="monotone" dataKey="ebitdaValue" name="EBITDA" stroke="#6366f1" fill="#e0e7ff" strokeWidth={2.5} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'comparison' && periodSeries.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={periodSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                  <Bar dataKey="revenue" name="Revenue" fill="#254de4" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="cogs" name="COGS" fill="#64748b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="operatingExpenses" name="OpEx" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'sales_by_product' && productPerformance.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={productPerformance} layout="vertical" margin={{ left: 24 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis type="number" tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <YAxis type="category" dataKey="productName" width={160} tick={{ fontSize: 12, fill: '#334155' }} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                  <Bar dataKey="revenue" name="Revenue" fill="#254de4" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="grossProfit" name="Gross Profit" fill="#10b981" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'sales_by_category' && categoryBreakdown.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={categoryBreakdown} dataKey="revenue" nameKey="category" innerRadius={70} outerRadius={130} paddingAngle={2} label>
+                    {categoryBreakdown.map((entry, idx) => (
+                      <Cell key={entry.category} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'customer_perf' && customerPerformance.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={customerPerformance}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="customerLabel" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Bar dataKey="revenue" name="Revenue" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            {popOutChart === 'inventory_perf' && inventoryPerformance.length > 0 && (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={inventoryPerformance}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(val: number) => formatCurrency(val, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Bar dataKey="inventoryValue" name="Inventory Value" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        )}
+      </FeaturePopOutModal>
     </div>
   );
 }

@@ -354,7 +354,7 @@ function computeWindowInputs(
       }
     }
 
-    if (orderSet.size > 0) inputs.totalOrders = orderSet.size;
+    inputs.totalOrders = orderSet.size > 0 ? orderSet.size : salesRows.length;
     if (hasUnits && unitsSum > 0) {
       inputs.unitsSold = unitsSum;
       if (inputs.revenue !== null) {

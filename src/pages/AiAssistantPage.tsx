@@ -9,7 +9,10 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buildGroundedAiContext } from '@/analytics/aiContextBuilder';
@@ -25,15 +28,22 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  FeaturePopOutModal,
   Input,
   LoadingIndicator,
   Modal,
+  PopOutButton,
   Select,
 } from '@/components/ui';
 import { useAuth } from '@/context/useAuth';
 import { ALL_USER_DATASETS_ID } from '@/context/WorkspaceContext';
 import { useWorkspace } from '@/context/useWorkspace';
 import { useSpeechInput } from '@/hooks/useSpeechInput';
+import {
+  buildSpokenAiText,
+  buildSpokenLookupText,
+  useSpeechOutput,
+} from '@/hooks/useSpeechOutput';
 import { getTranslations } from '@/i18n/translations';
 import { supabase } from '@/lib/supabase';
 import {
@@ -48,6 +58,7 @@ import {
 import type { AiChatMessage, AiConversationThread } from '@/types/ai';
 
 const SUGGESTED_QUESTIONS = [
+  'Analyze this entire dataset and give actionable business solutions.',
   'What is my total revenue?',
   'What is my EBITDA?',
   'Which product generates the highest revenue?',
@@ -95,6 +106,7 @@ export function AiAssistantPage() {
   const [prompt, setPrompt] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [popOutContextOpen, setPopOutContextOpen] = useState(false);
 
   const {
     isListening,
@@ -103,6 +115,16 @@ export function AiAssistantPage() {
   } = useSpeechInput(workspacePreferences.language, (spoken) => {
     setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
   });
+
+  const {
+    autoSpeak,
+    speakingMessageId,
+    voiceError,
+    speakMessage,
+    toggleMessageSpeech,
+    stopSpeaking,
+    toggleAutoSpeak,
+  } = useSpeechOutput(workspacePreferences.language);
 
   // Load persisted AI conversations from Supabase when authenticated
   useEffect(() => {
@@ -151,6 +173,7 @@ export function AiAssistantPage() {
   );
 
   function handleNewConversation() {
+    stopSpeaking();
     const next = createLocalThread(contextSelection);
     setThreads((prev) => [next, ...prev]);
     setActiveThreadId(next.id);
@@ -158,6 +181,7 @@ export function AiAssistantPage() {
   }
 
   async function handleConfirmClearConversation() {
+    stopSpeaking();
     if (!activeThread) return;
     if (user && supabase && !activeThread.id.startsWith('local-conv-')) {
       await deleteAiConversationFromDb(activeThread.id).catch(() => undefined);
@@ -285,6 +309,14 @@ export function AiAssistantPage() {
       );
     }
 
+    if (autoSpeak) {
+      if (result.ok) {
+        speakMessage(replyMsg.id, buildSpokenAiText(result.response));
+      } else if (deterministicLookup && deterministicLookup.entries.length > 0) {
+        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup));
+      }
+    }
+
     setIsSending(false);
   }
 
@@ -308,14 +340,25 @@ export function AiAssistantPage() {
           </Badge>
         }
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<MessageSquarePlus className="h-4 w-4" />}
-            onClick={handleNewConversation}
-          >
-            New Conversation
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={autoSpeak ? 'secondary' : 'outline'}
+              size="sm"
+              leftIcon={autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              onClick={toggleAutoSpeak}
+            >
+              {autoSpeak ? 'Voice Answers: On' : 'Voice Answers: Muted'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<MessageSquarePlus className="h-4 w-4" />}
+              onClick={handleNewConversation}
+            >
+              New Conversation
+            </Button>
+          </div>
         }
       />
 
@@ -324,6 +367,23 @@ export function AiAssistantPage() {
           tone="warning"
           title="No AI API key / Supabase Edge Function configured"
           description="ClarionBI never exposes LLM keys in frontend code and never simulates AI answers. Configure Supabase and set LLM_API_KEY in Edge Function secrets (see supabase/README.md). All other analytics modules remain 100% functional."
+        />
+      )}
+
+      {supabase && !user && (
+        <AlertBanner
+          tone="info"
+          title="Sign in to unlock live Google Gemini responses"
+          description="Supabase and the server-side ai-assistant Edge Function are active, but you are currently browsing in Offline Local Preview. Sign in or create an account to send questions to Google Gemini."
+          action={
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {t.aiPanel.signInAction}
+            </Link>
+          }
         />
       )}
 
@@ -454,8 +514,15 @@ export function AiAssistantPage() {
                     </p>
                   </div>
                 ) : (
-                  activeThread.messages.map((msg) =>
-                    msg.role === 'user' ? (
+                  activeThread.messages.map((msg, msgIdx) => {
+                    const retryQuestion =
+                      msg.role === 'error'
+                        ? activeThread.messages
+                            .slice(0, msgIdx)
+                            .reverse()
+                            .find((m) => m.role === 'user')?.content
+                        : undefined;
+                    return msg.role === 'user' ? (
                       <div
                         key={msg.id}
                         className="ml-auto max-w-[85%] rounded-xl bg-[var(--bi-brand-primary)] px-4 py-2.5 text-sm text-white shadow-xs"
@@ -466,10 +533,37 @@ export function AiAssistantPage() {
                       <div key={msg.id} className="space-y-2.5">
                         {msg.deterministicLookup && (
                           <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
-                            <p className="flex items-center gap-1.5 font-semibold text-slate-900">
-                              <Calculator className="h-4 w-4 text-[var(--bi-brand-primary)]" />
-                              {t.aiPanel.lookupTitle}
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                                <Calculator className="h-4 w-4 text-[var(--bi-brand-primary)]" />
+                                {t.aiPanel.lookupTitle}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleMessageSpeech(
+                                    msg.id,
+                                    buildSpokenLookupText(msg.deterministicLookup!)
+                                  )
+                                }
+                                aria-label={
+                                  speakingMessageId === msg.id ? 'Stop voice answer' : 'Play voice answer'
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                {speakingMessageId === msg.id ? (
+                                  <>
+                                    <Square className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
+                                    Stop Voice
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 className="h-3.5 w-3.5" />
+                                    Listen
+                                  </>
+                                )}
+                              </button>
+                            </div>
                             <p className="mt-1 text-xs leading-relaxed text-slate-700">
                               {msg.deterministicLookup.summary}
                             </p>
@@ -511,6 +605,22 @@ export function AiAssistantPage() {
                               </Link>
                             </div>
                           )}
+                          {retryQuestion &&
+                            (msg.errorCode === 'GEMINI_HIGH_DEMAND' ||
+                              msg.errorCode === 'GEMINI_RATE_LIMIT' ||
+                              msg.errorCode === 'RATE_LIMITED' ||
+                              msg.errorCode === 'LLM_SERVICE_ERROR') && (
+                              <div className="mt-2">
+                                <button
+                                  type="button"
+                                  disabled={isSending}
+                                  onClick={() => void submitQuestion(retryQuestion)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/40 bg-white/70 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-white disabled:opacity-50"
+                                >
+                                  Retry Question
+                                </button>
+                              </div>
+                            )}
                         </div>
                       </div>
                     ) : msg.explainability ? (
@@ -518,22 +628,43 @@ export function AiAssistantPage() {
                         key={msg.id}
                         payload={msg.explainability}
                         onSelectClarification={(q) => void submitQuestion(q)}
+                        isSpeaking={speakingMessageId === msg.id}
+                        onToggleSpeak={() =>
+                          toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!))
+                        }
                       />
                     ) : (
                       <div
                         key={msg.id}
-                        className="rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800"
+                        className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800"
                       >
-                        {msg.content}
+                        <p>{msg.content}</p>
+                        <button
+                          type="button"
+                          onClick={() => toggleMessageSpeech(msg.id, msg.content)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          {speakingMessageId === msg.id ? (
+                            <>
+                              <Square className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
+                              Stop Voice
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3.5 w-3.5" />
+                              Listen
+                            </>
+                          )}
+                        </button>
                       </div>
-                    )
-                  )
+                    );
+                  })
                 )}
 
                 {isSending && (
                   <LoadingIndicator
-                    title="Retrieving verified metrics & querying server-side LLM..."
-                    description="Waiting for grounded explainability response."
+                    title="Analyzing your data with Google Gemini..."
+                    description="Waiting for grounded explainability response (automatically retrying if Google servers are busy)."
                   />
                 )}
               </div>
@@ -580,6 +711,11 @@ export function AiAssistantPage() {
                     {micError}
                   </p>
                 )}
+                {voiceError && (
+                  <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {voiceError}
+                  </p>
+                )}
               </form>
             </CardContent>
           </Card>
@@ -593,6 +729,11 @@ export function AiAssistantPage() {
                   Exact metrics attached to every query (zero model math invention)
                 </CardDescription>
               </div>
+              <PopOutButton
+                iconOnly
+                onClick={() => setPopOutContextOpen(true)}
+                ariaLabel="Pop out Pre-Computed Context"
+              />
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1 text-xs">
@@ -656,6 +797,26 @@ export function AiAssistantPage() {
           Your uploaded business datasets and calculated metrics are unaffected.
         </p>
       </Modal>
+
+      <FeaturePopOutModal
+        isOpen={popOutContextOpen}
+        onClose={() => setPopOutContextOpen(false)}
+        title="Pre-Computed AI Grounding Context"
+        description={`Verified period: ${previewContext.calculationPeriod}`}
+        popoutPath="/ai-assistant"
+      >
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {previewContext.computedMetrics.map((m) => (
+            <div
+              key={`pop-${m.id}`}
+              className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+            >
+              <span className="truncate pr-2 font-medium text-slate-700">{m.name}</span>
+              <span className="shrink-0 font-mono font-semibold text-slate-900">{m.value}</span>
+            </div>
+          ))}
+        </div>
+      </FeaturePopOutModal>
     </div>
   );
 }

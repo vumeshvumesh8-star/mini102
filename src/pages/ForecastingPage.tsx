@@ -30,6 +30,8 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
+  PopOutButton,
   Select,
   type TableColumn,
 } from '@/components/ui';
@@ -49,6 +51,7 @@ export function ForecastingPage() {
   const [modelId, setModelId] = useState<ForecastModelId>('auto');
   const [horizon, setHorizon] = useState<string>('6');
   const [historyTableMode, setHistoryTableMode] = useState<'backtest' | 'all_history'>('backtest');
+  const [popOutSection, setPopOutSection] = useState<'chart' | 'accuracy' | 'future' | null>(null);
 
   const currency = businessProfile.currency;
 
@@ -346,6 +349,11 @@ export function ForecastingPage() {
                       Actual observations, chronological backtest &amp; future estimates, 3-month baseline, and 95% prediction interval
                     </CardDescription>
                   </div>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutSection('chart')}
+                    ariaLabel="Pop out Forecast Chart"
+                  />
                 </CardHeader>
                 <CardContent className="h-80">
                   <ResponsiveContainer width="100%" height="100%">
@@ -420,6 +428,11 @@ export function ForecastingPage() {
                         Evaluated chronologically on holdout test window ({report.testPeriodRange})
                       </CardDescription>
                     </div>
+                    <PopOutButton
+                      iconOnly
+                      onClick={() => setPopOutSection('accuracy')}
+                      ariaLabel="Pop out Model Accuracy Evaluation"
+                    />
                   </CardHeader>
                   <CardContent>
                     <DataTable
@@ -544,6 +557,11 @@ export function ForecastingPage() {
                         Predicted estimates with 95% intervals where supported
                       </CardDescription>
                     </div>
+                    <PopOutButton
+                      iconOnly
+                      onClick={() => setPopOutSection('future')}
+                      ariaLabel="Pop out Future Forecast Estimates"
+                    />
                   </CardHeader>
                   <CardContent>
                     <DataTable
@@ -557,6 +575,66 @@ export function ForecastingPage() {
             </>
           )}
         </>
+      )}
+
+      {report && (
+        <FeaturePopOutModal
+          isOpen={popOutSection !== null}
+          onClose={() => setPopOutSection(null)}
+          title={
+            popOutSection === 'chart'
+              ? `${report.targetLabel} — Historical vs. Predicted Estimate`
+              : popOutSection === 'accuracy'
+                ? 'Model vs. Baseline Accuracy Evaluation'
+                : `Future Forecast Estimates (${horizon} Months)`
+          }
+          description={report.dataPeriodUsed}
+          popoutPath="/forecasting"
+        >
+          {popOutSection === 'chart' && (
+            <div className="h-[62vh] min-h-[380px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={report.chartPoints}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
+                  <YAxis
+                    tick={{ fontSize: 12, fill: '#64748b' }}
+                    tickFormatter={(v: number) =>
+                      report.unit === 'currency'
+                        ? formatCurrency(v, currency, true)
+                        : formatNumber(v)
+                    }
+                  />
+                  <Tooltip
+                    formatter={(val) =>
+                      typeof val === 'number' ? formatTargetValue(val) : String(val)
+                    }
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Area type="monotone" dataKey="upperBound" name="95% Upper Interval" stroke="none" fill="#dbeafe" fillOpacity={0.65} />
+                  <Area type="monotone" dataKey="lowerBound" name="95% Lower Interval" stroke="none" fill="#ffffff" fillOpacity={1} />
+                  <Line type="monotone" dataKey="actual" name="Historical Actual" stroke="#0f172a" strokeWidth={2.5} />
+                  <Line type="monotone" dataKey="baselinePredicted" name="Baseline (3-Mo MA)" stroke="#94a3b8" strokeDasharray="3 3" strokeWidth={2} />
+                  <Line type="monotone" dataKey="predicted" name="Model Estimate" stroke="#254de4" strokeDasharray="6 4" strokeWidth={2.5} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          {popOutSection === 'accuracy' && (
+            <DataTable
+              columns={accuracyColumns}
+              data={report.modelComparisons}
+              rowKey={(r) => `pop-${r.modelId}`}
+            />
+          )}
+          {popOutSection === 'future' && (
+            <DataTable
+              columns={futureColumns}
+              data={report.futureRows}
+              rowKey={(r) => `pop-${r.period}`}
+            />
+          )}
+        </FeaturePopOutModal>
       )}
     </div>
   );

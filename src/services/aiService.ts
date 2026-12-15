@@ -15,20 +15,20 @@ import type {
 import type { DbAiConversationRow, DbAiMessageRow } from '@/types/database';
 
 const evidenceSchema = z.object({
-  metricName: z.string(),
-  value: z.string(),
-  comparisonPeriod: z.string(),
-  sourceDataset: z.string(),
-  kind: z.enum(['actual', 'estimate', 'forecast', 'hypothetical']).default('actual'),
+  metricName: z.string().default('Dataset Metric'),
+  value: z.string().default('N/A'),
+  comparisonPeriod: z.string().default('Active period'),
+  sourceDataset: z.string().default('Uploaded Dataset'),
+  kind: z.enum(['actual', 'estimate', 'forecast', 'hypothetical']).catch('actual'),
 });
 
 const recommendationSchema = z.object({
-  observedIssue: z.string(),
-  supportingMetric: z.string(),
-  periodEvidence: z.string(),
-  possibleExplanation: z.string(),
-  suggestedAction: z.string(),
-  assumptionsAndLimitations: z.string(),
+  observedIssue: z.string().default(''),
+  supportingMetric: z.string().default(''),
+  periodEvidence: z.string().default(''),
+  possibleExplanation: z.string().default(''),
+  suggestedAction: z.string().default(''),
+  assumptionsAndLimitations: z.string().default(''),
 });
 
 const explainableResponseSchema = z.object({
@@ -42,7 +42,7 @@ const explainableResponseSchema = z.object({
       'clarification_needed',
       'insufficient_data',
     ])
-    .default('fact'),
+    .catch('fact'),
   clarifyingQuestions: z.array(z.string()).default([]),
   reasoningSteps: z.array(z.string()).default([]),
   evidence: z.array(evidenceSchema).default([]),
@@ -52,6 +52,7 @@ const explainableResponseSchema = z.object({
     .object({
       provider: z.string().optional(),
       model: z.string().optional(),
+      fallbackUsed: z.boolean().optional(),
     })
     .optional(),
 });
@@ -144,9 +145,12 @@ export function buildDeterministicMetricLookup(
   };
 
   const asksSummary =
-    /(summar|overview|explain|performance|health|overall|ಸಾರಾಂಶ|ವಿವರಿಸಿ|सारांश|சுருக்கம்|సారాంశం|resumen|résumé)/i.test(
+    /(summar|overview|explain|performance|health|overall|analy[sz]|solution|improv|recommend|action|insight|ಸಾರಾಂಶ|ವಿವರಿಸಿ|सारांश|சுருக்கம்|సారాంశం|resumen|résumé)/i.test(
       q
     );
+  const asksCategory = /(categor|segment|department)/i.test(q);
+  const asksCustomer = /(customer|client|buyer|spend)/i.test(q);
+  const asksInventory = /(inventor|stock|reorder|sku|warehouse)/i.test(q);
   const asksLowestMargin =
     /(lowest|worst|weakest|thin|bottom|ಕಡಿಮೆ ಲಾಭ|सबसे कम)/i.test(q) &&
     /(margin|product|ಉತ್ಪನ್ನ|उत्पाद|பொருள்|ఉత్పత్తి)/i.test(q);
@@ -198,6 +202,42 @@ export function buildDeterministicMetricLookup(
         label: `Top Product: ${p.productName}`,
         value: p.revenue,
         detail: `Gross Margin: ${p.marginPct.toFixed(1)}%`,
+        kind: 'actual',
+      });
+    }
+  }
+
+  if ((asksCategory || asksSummary) && context.categoryBreakdown && context.categoryBreakdown.length > 0) {
+    for (const c of context.categoryBreakdown.slice(0, 2)) {
+      entries.push({
+        label: `Category: ${c.category}`,
+        value: c.revenue,
+        detail: `Margin: ${c.marginPct.toFixed(1)}% • Share: ${c.sharePct.toFixed(1)}% • Orders: ${c.orders}`,
+        kind: 'actual',
+      });
+    }
+  }
+
+  if (asksCustomer && context.topCustomers && context.topCustomers.length > 0) {
+    for (const c of context.topCustomers.slice(0, 3)) {
+      entries.push({
+        label: `Top Customer: ${c.customerLabel}`,
+        value: c.revenue,
+        detail: `${c.orders} order(s)`,
+        kind: 'actual',
+      });
+    }
+  }
+
+  if (asksInventory && context.inventoryItems && context.inventoryItems.length > 0) {
+    for (const item of context.inventoryItems.slice(0, 3)) {
+      entries.push({
+        label: `Inventory: ${item.label}`,
+        value: item.inventoryValue,
+        detail:
+          item.quantityOnHand !== null
+            ? `On hand: ${item.quantityOnHand}${item.reorderLevel !== null ? ` (Reorder at ${item.reorderLevel})` : ''}`
+            : 'Period inventory snapshot',
         kind: 'actual',
       });
     }
@@ -296,8 +336,181 @@ export function buildDeterministicMetricLookup(
   };
 }
 
+export interface AskAiOptions {
+  /** Number of extra automatic retries on transient 503 / GEMINI_HIGH_DEMAND responses. */
+  maxRetries?: number;
+  /** Base backoff delay in ms before exponential backoff + jitter. */
+  baseDelayMs?: number;
+}
+
+function sleepClientMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function computeClientBackoffMs(attempt: number, baseDelayMs: number): number {
+  const exponential = Math.min(8_000, Math.max(0, baseDelayMs) * 2 ** attempt);
+  const jitter = baseDelayMs > 0 ? Math.floor(Math.random() * Math.min(250, baseDelayMs)) : 0;
+  return exponential + jitter;
+}
+
+async function invokeAiEdgeOnce(
+  client: SupabaseClient,
+  question: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  context: GroundedAiContext
+): Promise<AskAiResult> {
+  try {
+    const { data, error } = await client.functions.invoke<Record<string, unknown>>(
+      'ai-assistant',
+      {
+        body: {
+          question,
+          history,
+          context,
+        },
+      }
+    );
+
+    if (error) {
+      const errObj = error as {
+        context?: {
+          status?: number;
+          clone?: () => { json: () => Promise<unknown> };
+          json?: () => Promise<unknown>;
+          text?: () => Promise<string>;
+        };
+        message?: string;
+      };
+      const status = errObj.context?.status;
+      let rawMsg = errObj.message ?? '';
+      let remoteCode: string | undefined;
+
+      if (errObj.context && typeof errObj.context.json === 'function') {
+        try {
+          const target =
+            typeof errObj.context.clone === 'function' ? errObj.context.clone() : errObj.context;
+          const errBody =
+            typeof target.json === 'function'
+              ? ((await target.json()) as { code?: unknown; error?: unknown })
+              : null;
+          if (typeof errBody?.code === 'string') remoteCode = errBody.code;
+          if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+            rawMsg = errBody.error;
+          }
+        } catch {
+          // ignore non-JSON error body
+        }
+      }
+
+      if (status === 404 || /not found|Requested function/i.test(rawMsg)) {
+        return {
+          ok: false,
+          errorCode: 'EDGE_FUNCTION_NOT_DEPLOYED',
+          errorMessage:
+            'The `ai-assistant` Supabase Edge Function is not deployed on this project yet (404). Deploy `supabase/functions/ai-assistant` and set server secret `GEMINI_API_KEY` for live LLM answers. Showing verified local metric calculations below.',
+        };
+      }
+      if (
+        remoteCode === 'GEMINI_HIGH_DEMAND' ||
+        (status === 503 &&
+          remoteCode !== 'LLM_NOT_CONFIGURED' &&
+          !/not configured|GEMINI_API_KEY|LLM_API_KEY/i.test(rawMsg))
+      ) {
+        return {
+          ok: false,
+          errorCode: 'GEMINI_HIGH_DEMAND',
+          errorMessage: sanitizePublicErrorMessage(
+            rawMsg,
+            'Google Gemini is temporarily experiencing high demand (503). Automatic retries completed — please wait a few seconds and click Retry. Your verified dataset figures are shown below.'
+          ),
+        };
+      }
+      if (status === 503 || remoteCode === 'LLM_NOT_CONFIGURED') {
+        return {
+          ok: false,
+          errorCode: 'LLM_NOT_CONFIGURED',
+          errorMessage:
+            'No server-side `GEMINI_API_KEY` secret is configured on the `ai-assistant` Edge Function. Showing verified local metric calculations below.',
+        };
+      }
+      if (status === 401 || remoteCode === 'UNAUTHORIZED') {
+        return {
+          ok: false,
+          errorCode: 'UNAUTHORIZED',
+          errorMessage:
+            'Supabase authentication session was rejected by the AI Edge Function. Please sign in again.',
+        };
+      }
+      if (remoteCode === 'GEMINI_AUTH_ERROR') {
+        return {
+          ok: false,
+          errorCode: 'GEMINI_AUTH_ERROR',
+          errorMessage:
+            'Google Gemini rejected the server API key. Update `GEMINI_API_KEY` in Supabase Edge Function secrets.',
+        };
+      }
+      if (status === 429 || remoteCode === 'RATE_LIMITED' || remoteCode === 'GEMINI_RATE_LIMIT') {
+        return {
+          ok: false,
+          errorCode: remoteCode ?? 'RATE_LIMITED',
+          errorMessage: sanitizePublicErrorMessage(
+            rawMsg,
+            'AI rate limit reached. Wait a few seconds and try again.'
+          ),
+        };
+      }
+      if (/Failed to send a request/i.test(rawMsg)) {
+        return {
+          ok: false,
+          errorCode: 'EDGE_FUNCTION_UNREACHABLE',
+          errorMessage:
+            'Could not reach the `ai-assistant` Edge Function (ensure it is deployed to Supabase and `GEMINI_API_KEY` is configured). Showing verified local metric calculations below.',
+        };
+      }
+
+      return {
+        ok: false,
+        errorCode: remoteCode ?? 'EDGE_FUNCTION_ERROR',
+        errorMessage: sanitizePublicErrorMessage(
+          rawMsg,
+          'The `ai-assistant` Edge Function is temporarily unavailable. Please retry in a few seconds.'
+        ),
+      };
+    }
+
+    if (data && typeof data.error === 'string') {
+      return {
+        ok: false,
+        errorCode: typeof data.code === 'string' ? data.code : 'LLM_ERROR',
+        errorMessage: sanitizePublicErrorMessage(data.error),
+      };
+    }
+
+    const parsed = parseExplainableAiResponse(data);
+    if (!parsed) {
+      return {
+        ok: false,
+        errorCode: 'INVALID_AI_PAYLOAD',
+        errorMessage: 'The AI Edge Function returned an unexpected payload structure.',
+      };
+    }
+
+    return { ok: true, response: parsed };
+  } catch (err) {
+    return {
+      ok: false,
+      errorCode: 'NETWORK_ERROR',
+      errorMessage: sanitizePublicErrorMessage(
+        err,
+        'Could not reach your Supabase AI Edge Function (if your Supabase project was paused/INACTIVE, restore it in Supabase Dashboard). Showing verified local dataset metrics below.'
+      ),
+    };
+  }
+}
+
 /**
  * Calls the secure server-side Supabase Edge Function `ai-assistant`.
+ * Retries temporary 503 (`GEMINI_HIGH_DEMAND`) errors with exponential backoff + jitter.
  * Never reads or stores LLM API keys in client code, and never fakes responses
  * when the backend or LLM secret is unconfigured.
  */
@@ -307,7 +520,8 @@ export async function askAiAssistant(
     history: Array<{ role: 'user' | 'assistant'; content: string }>;
     context: GroundedAiContext;
   },
-  client: SupabaseClient | null = defaultSupabaseClient
+  client: SupabaseClient | null = defaultSupabaseClient,
+  options?: AskAiOptions
 ): Promise<AskAiResult> {
   if (!client) {
     return {
@@ -336,96 +550,46 @@ export async function askAiAssistant(
           ok: false,
           errorCode: 'AUTH_REQUIRED_FOR_AI',
           errorMessage:
-            'Live LLM narrative responses require signing in with Supabase Auth (and deploying the `ai-assistant` Edge Function). Showing verified local metric calculations below without simulating an LLM.',
+            'Live Google Gemini responses require signing in with Supabase Auth. Showing verified local metric calculations below without simulating an LLM.',
         };
       }
     }
 
-    const { data, error } = await client.functions.invoke<Record<string, unknown>>(
-      'ai-assistant',
-      {
-        body: {
-          question: cleanQuestion,
-          history: params.history.slice(-8),
-          context: params.context,
-        },
+    const maxRetries = Math.max(0, Math.min(4, options?.maxRetries ?? 2));
+    const baseDelayMs = Math.max(0, options?.baseDelayMs ?? 800);
+    const trimmedHistory = params.history.slice(-8);
+
+    let lastResult: AskAiResult | null = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      const result = await invokeAiEdgeOnce(client, cleanQuestion, trimmedHistory, params.context);
+      if (result.ok) {
+        return result;
+      }
+
+      lastResult = result;
+      const shouldRetry = result.errorCode === 'GEMINI_HIGH_DEMAND' && attempt < maxRetries;
+      if (!shouldRetry) {
+        return result;
+      }
+
+      await sleepClientMs(computeClientBackoffMs(attempt, baseDelayMs));
+    }
+
+    return (
+      lastResult ?? {
+        ok: false,
+        errorCode: 'GEMINI_HIGH_DEMAND',
+        errorMessage:
+          'Google Gemini is temporarily experiencing high demand (503). Automatic retries completed — please wait a few seconds and click Retry.',
       }
     );
-
-    if (error) {
-      const errObj = error as { context?: { status?: number }; message?: string };
-      const status = errObj.context?.status;
-      const rawMsg = errObj.message ?? '';
-
-      if (status === 404 || /not found|Requested function/i.test(rawMsg)) {
-        return {
-          ok: false,
-          errorCode: 'EDGE_FUNCTION_NOT_DEPLOYED',
-          errorMessage:
-            'The `ai-assistant` Supabase Edge Function is not deployed on this project yet (404). Deploy `supabase/functions/ai-assistant` and set server secret `LLM_API_KEY` for live LLM answers. Showing verified local metric calculations below.',
-        };
-      }
-      if (status === 503) {
-        return {
-          ok: false,
-          errorCode: 'LLM_NOT_CONFIGURED',
-          errorMessage:
-            'No server-side `LLM_API_KEY` secret is configured on the `ai-assistant` Edge Function. Showing verified local metric calculations below.',
-        };
-      }
-      if (status === 401) {
-        return {
-          ok: false,
-          errorCode: 'UNAUTHORIZED',
-          errorMessage:
-            'Supabase authentication session was rejected by the AI Edge Function. Please sign in again.',
-        };
-      }
-      if (/Failed to send a request/i.test(rawMsg)) {
-        return {
-          ok: false,
-          errorCode: 'EDGE_FUNCTION_UNREACHABLE',
-          errorMessage:
-            'Could not reach the `ai-assistant` Edge Function (ensure it is deployed to Supabase and `LLM_API_KEY` is configured). Showing verified local metric calculations below.',
-        };
-      }
-
-      return {
-        ok: false,
-        errorCode: 'EDGE_FUNCTION_ERROR',
-        errorMessage: sanitizePublicErrorMessage(
-          rawMsg,
-          'The `ai-assistant` Edge Function is unavailable. Ensure it is deployed and LLM_API_KEY is configured in Supabase Edge Function secrets.'
-        ),
-      };
-    }
-
-    if (data && typeof data.error === 'string') {
-      return {
-        ok: false,
-        errorCode: typeof data.code === 'string' ? data.code : 'LLM_ERROR',
-        errorMessage: sanitizePublicErrorMessage(data.error),
-      };
-    }
-
-    const parsed = parseExplainableAiResponse(data);
-    if (!parsed) {
-      return {
-        ok: false,
-        errorCode: 'INVALID_AI_PAYLOAD',
-        errorMessage:
-          'The AI Edge Function returned an unexpected payload structure.',
-      };
-    }
-
-    return { ok: true, response: parsed };
   } catch (err) {
     return {
       ok: false,
       errorCode: 'NETWORK_ERROR',
       errorMessage: sanitizePublicErrorMessage(
         err,
-        'Failed to reach AI Assistant service. Verify network connectivity and retry.'
+        'Could not reach your Supabase AI Edge Function (if your Supabase project was paused/INACTIVE, restore it in Supabase Dashboard). Showing verified local dataset metrics below.'
       ),
     };
   }

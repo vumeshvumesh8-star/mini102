@@ -31,7 +31,7 @@ export function AuthLayout({
   const t = getTranslations(language);
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-4 py-8 sm:px-6">
+    <div className="flex min-h-screen flex-col justify-between bg-[var(--bi-bg-canvas)] px-4 py-4 sm:px-6 sm:py-6">
       <div className={`mx-auto flex w-full ${widthClass} flex-wrap items-center justify-between gap-2`}>
         <Link to="/login" className="flex items-center gap-2 text-slate-900">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bi-brand-primary)] text-white">
@@ -113,11 +113,11 @@ export function AuthLayout({
         </div>
       </div>
 
-      <main className={`mx-auto my-8 w-full ${widthClass}`}>
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <main className={`mx-auto my-4 w-full ${widthClass}`}>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <h1 className="text-xl font-bold tracking-tight text-slate-900">{title}</h1>
-          <p className="mt-1.5 text-sm text-slate-600">{subtitle}</p>
-          <div className="mt-6">{children}</div>
+          <p className="mt-1 text-sm text-slate-600">{subtitle}</p>
+          <div className="mt-4">{children}</div>
         </div>
       </main>
 

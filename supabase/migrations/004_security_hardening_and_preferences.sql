@@ -32,6 +32,7 @@ ALTER TABLE public.uploaded_files
 CREATE OR REPLACE FUNCTION public.enforce_dataset_row_limits()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
   IF NEW.row_count > 50000 THEN
@@ -63,13 +64,10 @@ DROP POLICY IF EXISTS "ai_rate_limits_owner_select" ON public.ai_rate_limits;
 CREATE POLICY "ai_rate_limits_owner_select" ON public.ai_rate_limits
   FOR SELECT USING (auth.uid() = user_id);
 
+-- Drop client-writable policies so authenticated users cannot reset their own quotas;
+-- inserts and updates are performed exclusively by SECURITY DEFINER RPC check_ai_rate_limit().
 DROP POLICY IF EXISTS "ai_rate_limits_owner_insert" ON public.ai_rate_limits;
-CREATE POLICY "ai_rate_limits_owner_insert" ON public.ai_rate_limits
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-
 DROP POLICY IF EXISTS "ai_rate_limits_owner_update" ON public.ai_rate_limits;
-CREATE POLICY "ai_rate_limits_owner_update" ON public.ai_rate_limits
-  FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
 -- Atomic RPC called by the authenticated `ai-assistant` Edge Function user client
 CREATE OR REPLACE FUNCTION public.check_ai_rate_limit(

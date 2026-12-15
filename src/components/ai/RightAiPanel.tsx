@@ -13,15 +13,23 @@ import {
   MicOff,
   Send,
   ShieldAlert,
+  Square,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { buildGroundedAiContext } from '@/analytics/aiContextBuilder';
-import { Button, ConfirmDialog, Modal } from '@/components/ui';
+import { Button, ConfirmDialog, FeaturePopOutModal, LoadingIndicator } from '@/components/ui';
 import { QuickDataSheetUpload } from '@/components/upload/QuickDataSheetUpload';
 import { useAuth } from '@/context/useAuth';
 import { useWorkspace } from '@/context/useWorkspace';
 import { useSpeechInput } from '@/hooks/useSpeechInput';
+import {
+  buildSpokenAiText,
+  buildSpokenLookupText,
+  useSpeechOutput,
+} from '@/hooks/useSpeechOutput';
 import { getTranslations } from '@/i18n/translations';
 import { formatMetricValue } from '@/lib/formatters';
 import { supabase } from '@/lib/supabase';
@@ -65,6 +73,16 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
   } = useSpeechInput(workspacePreferences.language, (spoken) => {
     setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
   });
+
+  const {
+    autoSpeak,
+    speakingMessageId,
+    voiceError,
+    speakMessage,
+    toggleMessageSpeech,
+    stopSpeaking,
+    toggleAutoSpeak,
+  } = useSpeechOutput(workspacePreferences.language);
 
   const rev = computedMetrics.find((m) => m.id === 'revenue');
   const gpMargin = computedMetrics.find((m) => m.id === 'gross_profit_margin');
@@ -119,15 +137,19 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
 
     if (activeAnalysisDatasets.length === 0) {
       const lookup = buildDeterministicMetricLookup(trimmed, context);
-      setMessages((prev) => [
-        ...prev,
-        createLocalAiMessage({
-          role: 'error',
-          errorCode: 'NO_ACTIVE_DATASET',
-          content: t.aiPanel.noDataBanner,
-          deterministicLookup: lookup.entries.length > 0 ? lookup : undefined,
-        }),
-      ]);
+      const noDataMsg = createLocalAiMessage({
+        role: 'error',
+        errorCode: 'NO_ACTIVE_DATASET',
+        content: t.aiPanel.noDataBanner,
+        deterministicLookup: lookup.entries.length > 0 ? lookup : undefined,
+      });
+      setMessages((prev) => [...prev, noDataMsg]);
+      if (autoSpeak) {
+        speakMessage(
+          noDataMsg.id,
+          lookup.entries.length > 0 ? buildSpokenLookupText(lookup) : t.aiPanel.noDataBanner
+        );
+      }
       return;
     }
 
@@ -172,6 +194,13 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
         });
 
     setMessages((prev) => [...prev, replyMsg]);
+    if (autoSpeak) {
+      if (result.ok) {
+        speakMessage(replyMsg.id, buildSpokenAiText(result.response));
+      } else if (deterministicLookup && deterministicLookup.entries.length > 0) {
+        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup));
+      }
+    }
     setIsSending(false);
   }
 
@@ -228,6 +257,30 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
           </div>
         )}
 
+        {supabase && !user && (
+          <div className="space-y-2 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+            <p className="leading-relaxed">
+              <strong>Sign In Required for Live Gemini AI:</strong> Google Gemini is connected on
+              the backend, but live AI queries require an authenticated session.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-white/80 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-white"
+              >
+                <LogIn className="h-3 w-3" />
+                {t.aiPanel.signInAction}
+              </Link>
+              <Link
+                to="/register"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-500/10"
+              >
+                Register Account
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Suggested Questions List — clicking immediately asks */}
         {messages.length === 0 ? (
           <div className="space-y-1.5">
@@ -245,11 +298,30 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() =>
+                void handleAsk(
+                  'Analyze this entire dataset (metrics, categories, products, customers, and trends) and give actionable business solutions.'
+                )
+              }
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-indigo-400/35 bg-indigo-500/10 px-3 py-2 text-left text-xs font-semibold text-[var(--bi-brand-primary)] transition-colors hover:bg-indigo-500/15"
+            >
+              <span className="truncate">Analyze dataset &amp; give solutions</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
           </div>
         ) : (
           <div className="space-y-2.5">
-            {messages.map((msg) =>
-              msg.role === 'user' ? (
+            {messages.map((msg, msgIdx) => {
+              const retryQuestion =
+                msg.role === 'error'
+                  ? messages
+                      .slice(0, msgIdx)
+                      .reverse()
+                      .find((m) => m.role === 'user')?.content
+                  : undefined;
+              return msg.role === 'user' ? (
                 <div
                   key={msg.id}
                   className="ml-auto max-w-[90%] rounded-xl bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6] px-3 py-2 text-xs text-white shadow-xs"
@@ -260,10 +332,37 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                 <div key={msg.id} className="space-y-2">
                   {msg.deterministicLookup && (
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                      <p className="flex items-center gap-1.5 font-semibold text-slate-900">
-                        <Calculator className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
-                        {t.aiPanel.lookupTitle}
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                          <Calculator className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
+                          {t.aiPanel.lookupTitle}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleMessageSpeech(
+                              msg.id,
+                              buildSpokenLookupText(msg.deterministicLookup!)
+                            )
+                          }
+                          aria-label={
+                            speakingMessageId === msg.id ? 'Stop voice answer' : 'Play voice answer'
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          {speakingMessageId === msg.id ? (
+                            <>
+                              <Square className="h-3 w-3 text-[var(--bi-brand-primary)]" />
+                              Stop
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3 w-3" />
+                              Listen
+                            </>
+                          )}
+                        </button>
+                      </div>
                       <p className="mt-1 leading-relaxed text-slate-700">
                         {msg.deterministicLookup.summary}
                       </p>
@@ -310,6 +409,22 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                         </Link>
                       </div>
                     )}
+                    {retryQuestion &&
+                      (msg.errorCode === 'GEMINI_HIGH_DEMAND' ||
+                        msg.errorCode === 'GEMINI_RATE_LIMIT' ||
+                        msg.errorCode === 'RATE_LIMITED' ||
+                        msg.errorCode === 'LLM_SERVICE_ERROR') && (
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            disabled={isSending}
+                            onClick={() => void handleAsk(retryQuestion)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/40 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-white disabled:opacity-50"
+                          >
+                            Retry Question
+                          </button>
+                        </div>
+                      )}
                   </div>
                 </div>
               ) : msg.explainability ? (
@@ -317,15 +432,42 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                   key={msg.id}
                   payload={msg.explainability}
                   onSelectClarification={(q) => void handleAsk(q)}
+                  isSpeaking={speakingMessageId === msg.id}
+                  onToggleSpeak={() =>
+                    toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!))
+                  }
                 />
               ) : (
                 <div
                   key={msg.id}
-                  className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800"
+                  className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800"
                 >
-                  {msg.content}
+                  <p>{msg.content}</p>
+                  <button
+                    type="button"
+                    onClick={() => toggleMessageSpeech(msg.id, msg.content)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    {speakingMessageId === msg.id ? (
+                      <>
+                        <Square className="h-3 w-3 text-[var(--bi-brand-primary)]" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3 w-3" />
+                        Listen
+                      </>
+                    )}
+                  </button>
                 </div>
-              )
+              );
+            })}
+            {isSending && (
+              <LoadingIndicator
+                title="Analyzing your data with Google Gemini..."
+                description="Reviewing your verified dataset metrics and trends (automatically retrying if Google servers are busy)."
+              />
             )}
           </div>
         )}
@@ -405,10 +547,29 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               {micError}
             </p>
           )}
+          {voiceError && (
+            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              {voiceError}
+            </p>
+          )}
         </form>
 
         <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500">
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleAutoSpeak}
+              aria-label={autoSpeak ? 'Mute AI voice answers' : 'Enable AI voice answers'}
+              title={autoSpeak ? 'Voice answers ON (click to mute)' : 'Voice answers OFF (click to unmute)'}
+              className={[
+                'cursor-pointer rounded-lg p-1.5 transition-colors',
+                autoSpeak
+                  ? 'bg-[var(--bi-brand-primary)]/10 text-[var(--bi-brand-primary)] hover:bg-[var(--bi-brand-primary)]/20'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+              ].join(' ')}
+            >
+              {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setIsPoppedOut(true)}
@@ -479,6 +640,20 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={toggleAutoSpeak}
+              aria-label={autoSpeak ? 'Mute AI voice answers' : 'Enable AI voice answers'}
+              title={autoSpeak ? 'Voice answers ON (click to mute)' : 'Voice answers OFF (click to unmute)'}
+              className={[
+                'cursor-pointer rounded-lg p-1.5 transition-colors',
+                autoSpeak
+                  ? 'bg-[var(--bi-brand-primary)]/10 text-[var(--bi-brand-primary)] hover:bg-[var(--bi-brand-primary)]/20'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+              ].join(' ')}
+            >
+              {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setIsPoppedOut(true)}
               aria-label={t.common.popOut}
               title={t.common.popOut}
@@ -502,20 +677,21 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
       </div>
 
       {/* Pop-Out Modal for Detached AI Assistant Window */}
-      <Modal
+      <FeaturePopOutModal
         isOpen={isPoppedOut}
         onClose={() => setIsPoppedOut(false)}
         title={t.common.aiAssistant}
         description="Detached Pop-Out AI Workspace — verified calculations with zero fabricated data."
-        size="lg"
+        popoutPath="/ai-assistant"
       >
         <div className="h-[62vh] overflow-hidden rounded-xl border border-slate-200">{panelBody}</div>
-      </Modal>
+      </FeaturePopOutModal>
 
       <ConfirmDialog
         isOpen={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
         onConfirm={() => {
+          stopSpeaking();
           setMessages([]);
           setConfirmClearOpen(false);
         }}

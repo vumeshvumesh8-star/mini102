@@ -73,8 +73,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_businesses_updated_at') THEN
     CREATE TRIGGER trg_businesses_updated_at
   BEFORE UPDATE ON public.businesses
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
   END IF;
 END $$;
+
+-- ----------------------------------------------------------------------------
+-- 3. datasets
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.datasets (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1128,6 +1132,35 @@ FROM auth.users u
 WHERE NOT EXISTS (
   SELECT 1 FROM public.businesses b WHERE b.owner_id = u.id
 );
+
+-- Ensure authenticated users have SQL table privileges (enforced by RLS policies)
+GRANT USAGE ON SCHEMA public TO authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, PUBLIC;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.profiles,
+  public.businesses,
+  public.datasets,
+  public.uploaded_files,
+  public.sales_transactions,
+  public.income_statements,
+  public.balance_sheets,
+  public.cash_flow_statements,
+  public.customers,
+  public.products,
+  public.business_metrics,
+  public.analytics_results,
+  public.forecasts,
+  public.scenarios,
+  public.ai_conversations,
+  public.ai_messages,
+  public.generated_reports,
+  public.inventory_records
+TO authenticated;
+
+-- ai_rate_limits is read-only for clients; increments happen strictly inside check_ai_rate_limit()
+GRANT SELECT ON public.ai_rate_limits TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
 -- Refresh PostgREST schema cache so all 19 tables are immediately visible
 NOTIFY pgrst, 'reload schema';

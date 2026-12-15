@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { METRIC_CATALOG, METRIC_DOMAIN_LABELS } from '@/analytics/metricCatalog';
 import { PageHeader } from '@/components/layout';
 import {
@@ -9,7 +10,9 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
+  PopOutButton,
   type TableColumn,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
@@ -17,6 +20,7 @@ import type { MetricDefinition } from '@/types/bi';
 
 export function CalculationDocsPage() {
   const { clvAssumptions, setClvAssumptions } = useWorkspace();
+  const [popOutTable, setPopOutTable] = useState(false);
 
   const columns: TableColumn<MetricDefinition>[] = [
     {
@@ -161,6 +165,11 @@ export function CalculationDocsPage() {
             <CardTitle>Complete 25-Metric Reference Table</CardTitle>
             <CardDescription>Exact formulas and required fields across all 5 categories</CardDescription>
           </div>
+          <PopOutButton
+            iconOnly
+            onClick={() => setPopOutTable(true)}
+            ariaLabel="Pop out 25-Metric Reference Table"
+          />
         </CardHeader>
         <CardContent>
           <DataTable
@@ -171,6 +180,21 @@ export function CalculationDocsPage() {
           />
         </CardContent>
       </Card>
+
+      <FeaturePopOutModal
+        isOpen={popOutTable}
+        onClose={() => setPopOutTable(false)}
+        title="Complete 25-Metric Reference Table"
+        description="Exact formulas and required fields across all 5 categories"
+        popoutPath="/calculations"
+      >
+        <DataTable
+          columns={columns}
+          data={METRIC_CATALOG}
+          rowKey={(m) => `pop-${m.id}`}
+          caption="25 business metrics calculation documentation (Pop Out)"
+        />
+      </FeaturePopOutModal>
     </div>
   );
 }

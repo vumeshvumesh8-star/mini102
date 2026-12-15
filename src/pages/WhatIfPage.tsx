@@ -26,8 +26,10 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
   Modal,
+  PopOutButton,
   type TableColumn,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
@@ -111,6 +113,7 @@ export function WhatIfPage() {
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedScenario | null>(null);
+  const [popOutSection, setPopOutSection] = useState<'chart' | 'breakdown' | 'scenarios' | null>(null);
 
   const currency = businessProfile.currency;
 
@@ -487,6 +490,11 @@ export function WhatIfPage() {
                       Visualizes revenue, cost, profit, and inventory impact
                     </CardDescription>
                   </div>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutSection('chart')}
+                    ariaLabel="Pop out Baseline vs Hypothetical Chart"
+                  />
                 </CardHeader>
                 <CardContent className="h-72">
                   {!simulation.isValid ? (
@@ -524,6 +532,11 @@ export function WhatIfPage() {
                       Metrics without required baseline inputs display N/A cleanly
                     </CardDescription>
                   </div>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setPopOutSection('breakdown')}
+                    ariaLabel="Pop out Formula & Metric Breakdown"
+                  />
                 </CardHeader>
                 <CardContent>
                   <DataTable
@@ -545,26 +558,33 @@ export function WhatIfPage() {
                   Save, rename, delete, select multiple scenarios to compare, and export CSV or PDF
                 </CardDescription>
               </div>
-              {scenariosToCompare.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Download className="h-3.5 w-3.5" />}
-                    onClick={handleExportCsv}
-                  >
-                    Export CSV
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Download className="h-3.5 w-3.5" />}
-                    onClick={handleExportPdf}
-                  >
-                    Export PDF
-                  </Button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {scenariosToCompare.length > 0 && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Download className="h-3.5 w-3.5" />}
+                      onClick={handleExportCsv}
+                    >
+                      Export CSV
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Download className="h-3.5 w-3.5" />}
+                      onClick={handleExportPdf}
+                    >
+                      Export PDF
+                    </Button>
+                  </>
+                )}
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('scenarios')}
+                  ariaLabel="Pop out Saved Scenarios Comparison"
+                />
+              </div>
             </CardHeader>
             <CardContent className="space-y-6">
               <DataTable
@@ -666,6 +686,57 @@ export function WhatIfPage() {
           Your underlying business datasets are unaffected.
         </p>
       </Modal>
+
+      <FeaturePopOutModal
+        isOpen={popOutSection !== null}
+        onClose={() => setPopOutSection(null)}
+        title={
+          popOutSection === 'chart'
+            ? 'Baseline vs. Hypothetical Comparison'
+            : popOutSection === 'breakdown'
+              ? 'Transparent Formula & Metric Breakdown'
+              : `Saved Scenarios & Comparison (${savedScenarios.length})`
+        }
+        description="Interactive What-If Simulation"
+        popoutPath="/what-if"
+      >
+        {popOutSection === 'chart' && simulation.isValid && (
+          <div className="h-[60vh] min-h-[360px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="metric" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tickFormatter={(v: number) => formatCurrency(v, currency, true)}
+                />
+                <Tooltip
+                  formatter={(val) =>
+                    typeof val === 'number' ? formatCurrency(val, currency) : String(val)
+                  }
+                />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Bar dataKey="Baseline" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Hypothetical" fill="#254de4" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+        {popOutSection === 'breakdown' && (
+          <DataTable
+            columns={comparisonColumns}
+            data={simulation.rows}
+            rowKey={(r) => `pop-${r.id}`}
+          />
+        )}
+        {popOutSection === 'scenarios' && (
+          <DataTable
+            columns={scenarioColumns}
+            data={savedScenarios}
+            rowKey={(s) => `pop-${s.id}`}
+          />
+        )}
+      </FeaturePopOutModal>
     </div>
   );
 }

@@ -168,4 +168,24 @@ describe('Stage 7: Anomaly Detection on Unusual Dataset', () => {
     );
     expect(relaxedReport.alerts).toHaveLength(0);
   });
+
+  it('automatically falls back to daily comparison when a single upload spans one month', () => {
+    const oneMonthDaily: BusinessRecord[] = [
+      { id: '1', record_date: '2026-11-01', revenue: 1000, cogs: 400, operating_expenses: 200 },
+      { id: '2', record_date: '2026-11-02', revenue: 1100, cogs: 420, operating_expenses: 210 },
+      { id: '3', record_date: '2026-11-03', revenue: 1050, cogs: 410, operating_expenses: 205 },
+      { id: '4', record_date: '2026-11-04', revenue: 1080, cogs: 415, operating_expenses: 200 },
+      { id: '5', record_date: '2026-11-05', revenue: 650, cogs: 350, operating_expenses: 360 },
+    ];
+    const report = analyzeBusinessPerformance(
+      buildDatasetFromRecords(oneMonthDaily),
+      { preset: 'all', startDate: '', endDate: '' },
+      [],
+      DEFAULT_MONITORING_THRESHOLDS,
+      'USD'
+    );
+    expect(report.hasEnoughHistoryForComparison).toBe(true);
+    expect(report.historicalRows).toHaveLength(5);
+    expect(report.alerts.length).toBeGreaterThanOrEqual(1);
+  });
 });

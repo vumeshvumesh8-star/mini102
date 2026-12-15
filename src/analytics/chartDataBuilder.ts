@@ -11,7 +11,9 @@ import type {
 } from '@/types/bi';
 import { formatCurrency, formatMonthLabel } from '@/lib/formatters';
 
-export type TimeGranularity = 'monthly' | 'quarterly' | 'yearly';
+export const MAX_DAILY_CHART_DAYS = 31;
+
+export type TimeGranularity = 'daily' | 'monthly' | 'quarterly' | 'yearly';
 
 export interface GranularSeriesPoint extends TimeSeriesPoint {
   hasExplicitEbitda: boolean;
@@ -32,10 +34,27 @@ export interface InventoryPerformancePoint {
   reorderLevel: number | null;
 }
 
+function formatDayLabel(dateStr: string): string {
+  const parts = dateStr.slice(0, 10).split('-');
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!year || !month || !day) return dateStr;
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  });
+}
+
 function toPeriodBucket(dateStr: string, granularity: TimeGranularity): { key: string; label: string } {
   const year = dateStr.slice(0, 4);
   const month = Number(dateStr.slice(5, 7)) || 1;
 
+  if (granularity === 'daily') {
+    const dayKey = dateStr.slice(0, 10);
+    return { key: dayKey, label: formatDayLabel(dayKey) };
+  }
   if (granularity === 'yearly') {
     return { key: year, label: year };
   }
@@ -138,7 +157,7 @@ export function buildGranularTimeSeries(
     }
   }
 
-  return Array.from(buckets.entries())
+  const series = Array.from(buckets.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([period, b]) => {
       const grossProfit = b.revenue - b.cogs;
@@ -159,21 +178,49 @@ export function buildGranularTimeSeries(
         orders: b.orders.size,
       };
     });
+
+  return granularity === 'daily' ? series.slice(-MAX_DAILY_CHART_DAYS) : series;
 }
 
-export function buildCategoryBreakdown(records: BusinessRecord[]): CategoryBreakdownPoint[] {
-  const buckets = new Map<string, { revenue: number; cogs: number; orders: Set<string> }>();
+export function buildCategoryBreakdown(
+  records: BusinessRecord[],
+  productRows: ImportedRecordRow[] = []
+): CategoryBreakdownPoint[] {
+  const buckets = new Map<string, { revenue: number; cogs: number; orders: Set<string>; rowCount: number }>();
   let totalRevenue = 0;
+
+  if (records.length === 0 && productRows.length > 0) {
+    for (const r of productRows) {
+      const cat = String(r.category ?? '').trim() || 'General';
+      if (!buckets.has(cat)) {
+        buckets.set(cat, { revenue: 0, cogs: 0, orders: new Set(), rowCount: 0 });
+      }
+      const b = buckets.get(cat)!;
+      const units = typeof r.units_sold === 'number' ? r.units_sold : 0;
+      const rev =
+        typeof r.total_revenue === 'number'
+          ? r.total_revenue
+          : typeof r.unit_price === 'number'
+            ? r.unit_price * units
+            : 0;
+      const cost = typeof r.unit_cost === 'number' ? r.unit_cost * units : 0;
+      b.revenue += rev;
+      b.cogs += cost;
+      b.rowCount += 1;
+      totalRevenue += rev;
+    }
+  }
 
   for (const r of records) {
     const cat = r.category?.trim() || 'Uncategorized';
     if (!buckets.has(cat)) {
-      buckets.set(cat, { revenue: 0, cogs: 0, orders: new Set() });
+      buckets.set(cat, { revenue: 0, cogs: 0, orders: new Set(), rowCount: 0 });
     }
     const b = buckets.get(cat)!;
     const rev = r.revenue ?? 0;
     b.revenue += rev;
     b.cogs += r.cogs ?? 0;
+    b.rowCount += 1;
     totalRevenue += rev;
     if (r.order_id) b.orders.add(r.order_id);
   }
@@ -188,7 +235,7 @@ export function buildCategoryBreakdown(records: BusinessRecord[]): CategoryBreak
         grossProfit: Number(grossProfit.toFixed(2)),
         marginPct: b.revenue > 0 ? Number(((grossProfit / b.revenue) * 100).toFixed(1)) : 0,
         sharePct: totalRevenue > 0 ? Number(((b.revenue / totalRevenue) * 100).toFixed(1)) : 0,
-        orders: b.orders.size,
+        orders: b.orders.size > 0 ? b.orders.size : b.rowCount,
       };
     })
     .sort((a, b) => b.revenue - a.revenue);
@@ -274,15 +321,16 @@ export function buildCustomerPerformance(
       .slice(0, limit);
   }
 
-  const map = new Map<string, { revenue: number; orders: Set<string> }>();
+  const map = new Map<string, { revenue: number; orders: Set<string>; rowCount: number }>();
   for (const r of records) {
     const cid = r.customer_id?.trim();
     if (!cid) continue;
     if (!map.has(cid)) {
-      map.set(cid, { revenue: 0, orders: new Set() });
+      map.set(cid, { revenue: 0, orders: new Set(), rowCount: 0 });
     }
     const entry = map.get(cid)!;
     entry.revenue += r.revenue ?? 0;
+    entry.rowCount += 1;
     if (r.order_id) entry.orders.add(r.order_id);
   }
 
@@ -291,7 +339,7 @@ export function buildCustomerPerformance(
       customerId,
       customerLabel: customerId,
       revenue: Number(b.revenue.toFixed(2)),
-      orders: b.orders.size,
+      orders: b.orders.size > 0 ? b.orders.size : b.rowCount,
     }))
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, limit);

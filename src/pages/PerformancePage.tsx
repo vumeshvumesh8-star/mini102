@@ -37,8 +37,10 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
   Modal,
+  PopOutButton,
   Select,
   type TableColumn,
 } from '@/components/ui';
@@ -72,6 +74,9 @@ export function PerformancePage() {
   const [severityFilter, setSeverityFilter] = useState<'all' | AlertSeverity>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | AlertCategory>('all');
   const [inspectedAlert, setInspectedAlert] = useState<PerformanceAlert | null>(null);
+  const [popOutSection, setPopOutSection] = useState<
+    'alerts' | 'revenue_ma' | 'inventory' | 'historical' | 'products' | 'categories' | null
+  >(null);
 
   const report = useMemo(
     () =>
@@ -496,6 +501,11 @@ export function PerformancePage() {
                     { label: 'KPIs', value: 'kpi' },
                   ]}
                 />
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('alerts')}
+                  ariaLabel="Pop out Performance Alerts"
+                />
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -571,6 +581,11 @@ export function PerformancePage() {
                     Tracks observed revenue against rolling baseline and operating expenses
                   </CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('revenue_ma')}
+                  ariaLabel="Pop out Historical Revenue Chart"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -617,6 +632,11 @@ export function PerformancePage() {
                     Detects unusual inventory build-up or depletion across periods
                   </CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('inventory')}
+                  ariaLabel="Pop out Inventory Valuation Chart"
+                />
               </CardHeader>
               <CardContent className="h-72">
                 {report.inventorySeries.length === 0 ? (
@@ -661,6 +681,11 @@ export function PerformancePage() {
                   Sortable monthly ledger with trailing moving average, Z-score, and IQR outlier flags
                 </CardDescription>
               </div>
+              <PopOutButton
+                iconOnly
+                onClick={() => setPopOutSection('historical')}
+                ariaLabel="Pop out Historical Period Comparison"
+              />
             </CardHeader>
             <CardContent>
               <DataTable
@@ -683,6 +708,11 @@ export function PerformancePage() {
                     Identifies products with declining sales or margins below {thresholds.lowProductMarginPct}%
                   </CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('products')}
+                  ariaLabel="Pop out Product Trends Watchlist"
+                />
               </CardHeader>
               <CardContent>
                 <DataTable
@@ -701,6 +731,11 @@ export function PerformancePage() {
                   <CardTitle>Category Profitability</CardTitle>
                   <CardDescription>Revenue, margin, and share breakdown by category</CardDescription>
                 </div>
+                <PopOutButton
+                  iconOnly
+                  onClick={() => setPopOutSection('categories')}
+                  ariaLabel="Pop out Category Profitability"
+                />
               </CardHeader>
               <CardContent>
                 <DataTable
@@ -776,6 +811,88 @@ export function PerformancePage() {
           </div>
         )}
       </Modal>
+
+      <FeaturePopOutModal
+        isOpen={popOutSection !== null}
+        onClose={() => setPopOutSection(null)}
+        title={
+          popOutSection === 'alerts'
+            ? `Performance Alerts (${filteredAlerts.length})`
+            : popOutSection === 'revenue_ma'
+              ? `Historical Revenue vs. ${thresholds.movingAverageWindow}-Period Moving Average`
+              : popOutSection === 'inventory'
+                ? 'Inventory Valuation Monitoring'
+                : popOutSection === 'historical'
+                  ? 'Historical Period-by-Period Comparison'
+                  : popOutSection === 'products'
+                    ? 'Product Trends & Declining Sales Watchlist'
+                    : 'Category Profitability'
+        }
+        popoutPath="/performance"
+      >
+        {popOutSection === 'alerts' && (
+          <div className="space-y-2.5">
+            {filteredAlerts.length === 0 ? (
+              <p className="text-sm text-slate-600">No performance anomalies triggered.</p>
+            ) : (
+              filteredAlerts.map((alert) => (
+                <div
+                  key={`pop-${alert.id}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">{alert.metricName}</span>
+                    <span className="font-mono font-bold text-slate-900">{alert.observedValue}</span>
+                  </div>
+                  <p className="mt-1 text-slate-700">{alert.reason}</p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+        {popOutSection === 'revenue_ma' && (
+          <div className="h-[60vh] min-h-[360px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={report.historicalRows}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickFormatter={(v: number) => formatCurrency(v, currency, true)} />
+                <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Bar dataKey="revenue" name="Observed Revenue" fill="#254de4" radius={[4, 4, 0, 0]} />
+                <Line type="monotone" dataKey="revenueMovingAvg" name={`${thresholds.movingAverageWindow}-Mo Moving Avg`} stroke="#059669" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="operatingExpenses" name="Operating Expenses" stroke="#f59e0b" strokeWidth={2} dot={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+        {popOutSection === 'inventory' && (
+          report.inventorySeries.length === 0 ? (
+            <p className="text-sm text-slate-500">N/A — Upload Balance Sheets or Inventory Records.</p>
+          ) : (
+            <div className="h-[60vh] min-h-[360px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={report.inventorySeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickFormatter={(v: number) => formatCurrency(v, currency, true)} />
+                  <Tooltip formatter={(val) => (typeof val === 'number' ? formatCurrency(val, currency) : String(val))} />
+                  <Area type="monotone" dataKey="inventoryValue" name="Inventory Value" stroke="#0ea5e9" fill="#e0f2fe" strokeWidth={2.5} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )
+        )}
+        {popOutSection === 'historical' && (
+          <DataTable columns={historicalColumns} data={report.historicalRows} rowKey={(r) => `pop-${r.period}`} initialSortKey="period" initialSortDirection="desc" />
+        )}
+        {popOutSection === 'products' && (
+          <DataTable columns={productTrendColumns} data={report.productTrends} rowKey={(r) => `pop-${r.productName}`} />
+        )}
+        {popOutSection === 'categories' && (
+          <DataTable columns={categoryColumns} data={categories} rowKey={(r) => `pop-${r.category}`} />
+        )}
+      </FeaturePopOutModal>
     </div>
   );
 }

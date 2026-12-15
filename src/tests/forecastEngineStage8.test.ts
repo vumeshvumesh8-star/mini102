@@ -232,4 +232,17 @@ describe('Stage 8: Multi-Dataset & Demo Forecasting with Chronological Train/Tes
     expect(report.testCount).toBe(2);
     expect(report.futureRows[0]!.predicted).toBeGreaterThan(11000);
   });
+
+  it('automatically forecasts daily periods when a single upload spans < 4 months with >= 6 days', () => {
+    const dailyRecords: BusinessRecord[] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `d-${idx + 1}`,
+      record_date: `2026-11-${String(idx + 1).padStart(2, '0')}`,
+      revenue: 1000 + idx * 120,
+    }));
+    const report = generateStage8Forecast([makeSalesDataset(dailyRecords)], ALL_RANGE, 'revenue', 4, 'ols_linear');
+    expect(report.isReady).toBe(true);
+    expect(report.targetLabel).toContain('Daily');
+    expect(report.futureRows).toHaveLength(4);
+    expect(report.futureRows[0]!.period).toBe('2026-11-11');
+  });
 });

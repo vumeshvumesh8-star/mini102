@@ -9,7 +9,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { buildGroundedSystemPrompt, type GroundedContextPayload } from './promptBuilder.ts';
-import { callConfiguredLlm, type ChatTurn, type LlmProviderName } from './providers.ts';
+import { callConfiguredLlm, LlmProviderError, type ChatTurn, type LlmProviderName } from './providers.ts';
 
 function buildCorsHeaders(): Record<string, string> {
   const allowedOrigin = Deno.env.get('ALLOWED_ORIGIN')?.trim() || '*';
@@ -67,6 +67,93 @@ function sanitizeEdgeError(err: unknown): string {
     return 'The AI assistant service could not complete this request cleanly. Check Edge Function logs for details.';
   }
   return raw.slice(0, 200);
+}
+
+const VALID_STATEMENT_TYPES = new Set([
+  'fact',
+  'estimate',
+  'forecast',
+  'hypothetical',
+  'clarification_needed',
+  'insufficient_data',
+]);
+const VALID_EVIDENCE_KINDS = new Set(['actual', 'estimate', 'forecast', 'hypothetical']);
+
+function extractJsonObjectText(rawText: string): string {
+  const trimmed = rawText.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  if (fenced) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+function normalizeLlmResponse(rawText: string, sourceDataset: string, defaultPeriod: string): Record<string, unknown> {
+  try {
+    const candidate = JSON.parse(extractJsonObjectText(rawText)) as Record<string, unknown>;
+    const directAnswer =
+      typeof candidate.directAnswer === 'string' && candidate.directAnswer.trim()
+        ? candidate.directAnswer.trim()
+        : rawText.trim();
+    const rawStmt = typeof candidate.statementType === 'string' ? candidate.statementType.trim() : 'fact';
+    const statementType = VALID_STATEMENT_TYPES.has(rawStmt) ? rawStmt : 'fact';
+
+    const toStringArray = (val: unknown): string[] =>
+      Array.isArray(val) ? val.map((v) => String(v ?? '').trim()).filter(Boolean) : [];
+
+    const evidence = Array.isArray(candidate.evidence)
+      ? candidate.evidence
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item) => {
+            const rawKind = typeof item.kind === 'string' ? item.kind.trim() : 'actual';
+            return {
+              metricName: String(item.metricName ?? 'Dataset Metric'),
+              value: String(item.value ?? 'N/A'),
+              comparisonPeriod: String(item.comparisonPeriod ?? (defaultPeriod || 'Active scope')),
+              sourceDataset: String(item.sourceDataset ?? (sourceDataset || 'Uploaded Dataset')),
+              kind: VALID_EVIDENCE_KINDS.has(rawKind) ? rawKind : 'actual',
+            };
+          })
+      : [];
+
+    const recommendations = Array.isArray(candidate.recommendations)
+      ? candidate.recommendations
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item) => ({
+            observedIssue: String(item.observedIssue ?? 'Dataset observation'),
+            supportingMetric: String(item.supportingMetric ?? 'See verified metrics'),
+            periodEvidence: String(item.periodEvidence ?? (defaultPeriod || 'Active period')),
+            possibleExplanation: String(item.possibleExplanation ?? 'Derived from uploaded dataset metrics.'),
+            suggestedAction: String(item.suggestedAction ?? 'Review metric details and evaluate next steps.'),
+            assumptionsAndLimitations: String(
+              item.assumptionsAndLimitations ?? 'Based strictly on uploaded business records.'
+            ),
+          }))
+      : [];
+
+    return {
+      directAnswer,
+      statementType,
+      clarifyingQuestions: toStringArray(candidate.clarifyingQuestions),
+      reasoningSteps: toStringArray(candidate.reasoningSteps),
+      evidence,
+      recommendations,
+      dataLimitations: toStringArray(candidate.dataLimitations),
+    };
+  } catch {
+    return {
+      directAnswer: rawText.trim() || 'No response text was returned by Gemini.',
+      statementType: 'fact',
+      clarifyingQuestions: [],
+      reasoningSteps: ['Response returned as plain text from Google Gemini.'],
+      evidence: [],
+      recommendations: [],
+      dataLimitations: [],
+    };
+  }
 }
 
 function jsonResponse(
@@ -191,6 +278,7 @@ Deno.serve(async (req: Request) => {
     const model =
       Deno.env.get('LLM_MODEL')?.trim() ||
       (provider === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini');
+    const fallbackModel = Deno.env.get('LLM_FALLBACK_MODEL')?.trim() || undefined;
     const baseUrl = Deno.env.get('LLM_BASE_URL')?.trim() || undefined;
 
     // 4. Read, validate, and sanitize request payload
@@ -240,37 +328,36 @@ Deno.serve(async (req: Request) => {
       : [];
 
     const llmResult = await callConfiguredLlm(
-      { provider, apiKey, model, baseUrl },
+      { provider, apiKey, model, fallbackModel, baseUrl },
       systemPrompt,
       recentHistory,
       question
     );
 
-    let parsedPayload: Record<string, unknown>;
-    try {
-      parsedPayload = JSON.parse(llmResult.rawText) as Record<string, unknown>;
-    } catch {
-      parsedPayload = {
-        directAnswer: llmResult.rawText,
-        statementType: 'fact',
-        clarifyingQuestions: [],
-        reasoningSteps: ['Response returned as plain text from the configured LLM.'],
-        evidence: [],
-        recommendations: [],
-        dataLimitations: [],
-      };
-    }
+    const parsedPayload = normalizeLlmResponse(
+      llmResult.rawText,
+      body.context.sourceDatasetName ?? 'Uploaded Dataset',
+      body.context.calculationPeriod ?? 'Active scope'
+    );
 
     return jsonResponse({
       ...parsedPayload,
       providerMetadata: {
         provider: llmResult.provider,
         model: llmResult.model,
+        fallbackUsed: Boolean(llmResult.fallbackUsed),
         userId: user.id,
       },
     });
   } catch (err) {
     console.error('[ai-assistant] Internal error:', err);
+    if (err instanceof LlmProviderError) {
+      return jsonResponse(
+        { code: err.code, error: sanitizeEdgeError(err) },
+        err.status,
+        err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : {}
+      );
+    }
     return jsonResponse({ code: 'LLM_SERVICE_ERROR', error: sanitizeEdgeError(err) }, 502);
   }
 });

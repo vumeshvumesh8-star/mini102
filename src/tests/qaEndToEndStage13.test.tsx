@@ -154,6 +154,74 @@ describe('Stage 13: Senior QA End-to-End Integration Suite', () => {
     );
   });
 
+  it('TEST 1c: auto-registers brand new email on LoginPage and shows clear wrong-password error for existing email', async () => {
+    const newEmailAuthMock = makeConfiguredAuthValue({
+      signIn: vi.fn().mockResolvedValue({ error: 'Invalid login credentials' }),
+      signUp: vi.fn().mockResolvedValue({ error: null, requiresEmailConfirmation: false }),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthContext.Provider value={newEmailAuthMock}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/dashboard" element={<div>Navigated To Dashboard</div>} />
+          </Routes>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Work Email/i), {
+      target: { value: 'brandnewuser@gmail.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/i), {
+      target: { value: 'NewPass1234' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    });
+
+    expect(newEmailAuthMock.signIn).toHaveBeenCalledWith('brandnewuser@gmail.com', 'NewPass1234');
+    expect(newEmailAuthMock.signUp).toHaveBeenCalledWith(
+      'brandnewuser@gmail.com',
+      'NewPass1234',
+      'Brandnewuser Workspace'
+    );
+    expect(await screen.findByText('Navigated To Dashboard')).toBeTruthy();
+    unmount();
+
+    // Existing account with wrong password shows clear wrong-password alert instead of auto-signup confusion
+    const wrongPassAuthMock = makeConfiguredAuthValue({
+      signIn: vi.fn().mockResolvedValue({ error: 'Invalid login credentials' }),
+      signUp: vi.fn().mockResolvedValue({ error: 'User already registered' }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthContext.Provider value={wrongPassAuthMock}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<div>Register Target</div>} />
+          </Routes>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Work Email/i), {
+      target: { value: 'existing@gmail.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/i), {
+      target: { value: 'WrongPass123' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    });
+
+    expect(
+      await screen.findByText(/An account already exists for this email, but the password is incorrect/i)
+    ).toBeTruthy();
+  });
+
   it('TEST 1b: validates ForgotPassword and ResetPassword validation and recovery calls', async () => {
     const authMock = makeConfiguredAuthValue({
       user: { id: 'u-recovery', email: 'owner@clarionbi.com' } as User,

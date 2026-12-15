@@ -25,8 +25,10 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
   Modal,
+  PopOutButton,
   Select,
   type TableColumn,
 } from '@/components/ui';
@@ -75,6 +77,7 @@ export function DataUploadPage() {
   const [validationResult, setValidationResult] = useState<CsvValidationOutput | null>(null);
   const [issueSeverityFilter, setIssueSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');
   const [parseError, setParseError] = useState<string | null>(null);
+  const [autoImportOnSelect, setAutoImportOnSelect] = useState(true);
 
   // Progress & import confirmation state
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
@@ -97,6 +100,7 @@ export function DataUploadPage() {
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasetInfo | null>(null);
+  const [popOutDirectory, setPopOutDirectory] = useState(false);
 
   const activeTypeSpec = DATASET_TYPE_SPECS[datasetType];
 
@@ -187,9 +191,32 @@ export function DataUploadPage() {
       const sameTypeRows = userDatasets
         .filter((d) => d.datasetType === effectiveType && d.id !== reimportTargetId)
         .flatMap((d) => d.importedRows);
-      setValidationResult(
-        validateAndTransformDataset(preview.rawRows, effectiveMapping, effectiveType, sameTypeRows)
+      const validation = validateAndTransformDataset(
+        preview.rawRows,
+        effectiveMapping,
+        effectiveType,
+        sameTypeRows
       );
+      setValidationResult(validation);
+
+      const resolvedName =
+        sanitizePlainText(datasetName, 100) ||
+        baseName ||
+        DATASET_TYPE_SPECS[effectiveType].label;
+      const hasNameConflict = userDatasets.some(
+        (d) =>
+          d.name.trim().toLowerCase() === resolvedName.trim().toLowerCase() &&
+          d.id !== reimportTargetId
+      );
+
+      if (
+        autoImportOnSelect &&
+        !reimportTargetId &&
+        !hasNameConflict &&
+        validation.importedRows.length > 0
+      ) {
+        await persistValidatedDataset(file, resolvedName, effectiveType, validation);
+      }
     } catch (err) {
       setParseError(err instanceof Error ? err.message : 'Unable to parse uploaded data file.');
       setCsvPreview(null);
@@ -236,28 +263,34 @@ export function DataUploadPage() {
     setValidationResult(result);
   }
 
-  async function executeImport(replaceId?: string) {
-    if (!validationResult || validationResult.importedRows.length === 0 || !selectedFile) return;
+  async function persistValidatedDataset(
+    file: File,
+    resolvedName: string,
+    resolvedType: DatasetCategory,
+    validation: CsvValidationOutput,
+    replaceId?: string
+  ) {
+    if (validation.importedRows.length === 0) return;
 
     const targetId = replaceId ?? reimportTargetId;
     setConfirmImportOpen(false);
     setIsImporting(true);
-    setUploadProgress({ pct: 5, label: 'Starting import...' });
+    setUploadProgress({ pct: 5, label: 'Applying data sheet across all features...' });
 
     const newDataset: DatasetInfo = {
       id: targetId ?? `user-ds-${Date.now()}`,
-      name: sanitizePlainText(datasetName, 100) || sanitizePlainText(selectedFile.name, 100),
-      datasetType,
+      name: sanitizePlainText(resolvedName, 100) || sanitizePlainText(file.name, 100),
+      datasetType: resolvedType,
       source: 'user',
-      filename: sanitizePlainText(selectedFile.name, 120),
+      filename: sanitizePlainText(file.name, 120),
       uploadedAt: new Date().toISOString(),
-      dateRangeStart: validationResult.dateRangeStart,
-      dateRangeEnd: validationResult.dateRangeEnd,
-      availableFields: validationResult.availableFields,
-      mappedFieldKeys: validationResult.mappedFieldKeys,
-      records: validationResult.records,
-      importedRows: validationResult.importedRows,
-      validationSummary: validationResult.validationSummary,
+      dateRangeStart: validation.dateRangeStart,
+      dateRangeEnd: validation.dateRangeEnd,
+      availableFields: validation.availableFields,
+      mappedFieldKeys: validation.mappedFieldKeys,
+      records: validation.records,
+      importedRows: validation.importedRows,
+      validationSummary: validation.validationSummary,
     };
 
     const res = await addUserDataset(newDataset, targetId, (pct, label) => {
@@ -269,9 +302,9 @@ export function DataUploadPage() {
       datasetName: newDataset.name,
       importedCount: res.ok ? newDataset.importedRows.length : 0,
       rejectedCount: res.ok
-        ? validationResult.validationSummary.rejectedRows
-        : validationResult.validationSummary.totalRows,
-      duplicateCount: validationResult.validationSummary.duplicateRows,
+        ? validation.validationSummary.rejectedRows
+        : validation.validationSummary.totalRows,
+      duplicateCount: validation.validationSummary.duplicateRows,
       error: res.error,
     });
 
@@ -282,6 +315,17 @@ export function DataUploadPage() {
       setDatasetName('');
       setReimportTargetId(undefined);
     }
+  }
+
+  async function executeImport(replaceId?: string) {
+    if (!validationResult || validationResult.importedRows.length === 0 || !selectedFile) return;
+    await persistValidatedDataset(
+      selectedFile,
+      datasetName || selectedFile.name,
+      datasetType,
+      validationResult,
+      replaceId
+    );
   }
 
   function handleStartReimport(dataset: DatasetInfo) {
@@ -364,9 +408,9 @@ export function DataUploadPage() {
           >
             Inspect
           </Button>
-          {row.datasetType === 'sales_transactions' && activeDataset?.id !== row.id && (
+          {activeDataset?.id !== row.id && (
             <Button variant="outline" size="sm" onClick={() => selectDataset(row.id)}>
-              Use on Dashboard
+              Activate
             </Button>
           )}
           <Button
@@ -497,6 +541,18 @@ export function DataUploadPage() {
               onChange={(e) => setDatasetName(e.target.value)}
             />
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={autoImportOnSelect}
+              onChange={(e) => setAutoImportOnSelect(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-[var(--bi-brand-primary)]"
+            />
+            <span>
+              Auto-apply uploaded data sheet immediately across all features (Dashboard, Analytics, Performance, Forecasting, What-If, Reports &amp; AI)
+            </span>
+          </label>
 
           {/* Drag and Drop / Browse Files */}
           <div
@@ -777,6 +833,11 @@ export function DataUploadPage() {
               Inspect, filter, rename, re-import, or delete datasets belonging to {businessProfile.businessName}.
             </CardDescription>
           </div>
+          <PopOutButton
+            iconOnly
+            onClick={() => setPopOutDirectory(true)}
+            ariaLabel="Pop out Uploaded Business Datasets"
+          />
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -944,6 +1005,22 @@ export function DataUploadPage() {
           This removes {deleteTarget?.importedRows.length ?? 0} imported rows from your workspace and PostgreSQL database.
         </p>
       </Modal>
+
+      <FeaturePopOutModal
+        isOpen={popOutDirectory}
+        onClose={() => setPopOutDirectory(false)}
+        title={`Uploaded Business Datasets (${userDatasets.length})`}
+        description={`Datasets belonging to ${businessProfile.businessName}`}
+        popoutPath="/data-upload"
+      >
+        <DataTable
+          columns={datasetColumns}
+          data={filteredDatasets}
+          rowKey={(row) => `pop-${row.id}`}
+          emptyTitle="No uploaded datasets match your filter"
+          emptyDescription="Upload a business data file to start analyzing your metrics."
+        />
+      </FeaturePopOutModal>
     </div>
   );
 }

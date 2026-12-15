@@ -93,6 +93,7 @@ export interface TranslationPack {
     currentPeriod: string;
     overviewTitle: string;
     overviewSubtitle: string;
+    daily: string;
     monthly: string;
     quarterly: string;
     yearly: string;
@@ -280,6 +281,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'Current period',
       overviewTitle: 'Business Performance Overview',
       overviewSubtitle: 'Revenue & Profit trajectory',
+      daily: 'Daily (Up to 31 Days)',
       monthly: 'Monthly',
       quarterly: 'Quarterly',
       yearly: 'Yearly',
@@ -480,6 +482,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'वर्तमान अवधि',
       overviewTitle: 'व्यापार प्रदर्शन अवलोकन',
       overviewSubtitle: 'राजस्व और लाभ का रुझान',
+      daily: 'दैनिक (अधिकतम 31 दिन)',
       monthly: 'मासिक',
       quarterly: 'त्रैमासिक',
       yearly: 'वार्षिक',
@@ -680,6 +683,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'ಪ್ರಸ್ತುತ ಅವಧಿ',
       overviewTitle: 'ವ್ಯಾಪಾರ ಕಾರ್ಯಕ್ಷಮತೆ ಅವಲೋಕನ',
       overviewSubtitle: 'ಆದಾಯ ಮತ್ತು ಲಾಭದ ಪಥ',
+      daily: 'ದೈನಂದಿನ (ಗರಿಷ್ಠ 31 ದಿನಗಳು)',
       monthly: 'ಮಾಸಿಕ',
       quarterly: 'ತ್ರೈಮಾಸಿಕ',
       yearly: 'ವಾರ್ಷಿಕ',
@@ -880,6 +884,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'நடப்பு காலம்',
       overviewTitle: 'வணிக செயல்திறன் கண்ணோட்டம்',
       overviewSubtitle: 'வருவாய் & லாபப் போக்கு',
+      daily: 'தினசரி (அதிகபட்சம் 31 நாட்கள்)',
       monthly: 'மாதாந்திர',
       quarterly: 'காலாண்டு',
       yearly: 'வருடாந்திர',
@@ -1080,6 +1085,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'ప్రస్తుత కాలం',
       overviewTitle: 'వ్యాపార పనితీరు అవలోకనం',
       overviewSubtitle: 'ఆదాయం & లాభం ధోరణి',
+      daily: 'రోజువారీ (గరిష్టంగా 31 రోజులు)',
       monthly: 'నెలవారీ',
       quarterly: 'త్రైమాసిక',
       yearly: 'వార్షిక',
@@ -1279,6 +1285,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'Período actual',
       overviewTitle: 'Resumen de Rendimiento',
       overviewSubtitle: 'Trayectoria de Ingresos y Beneficios',
+      daily: 'Diario (Máx. 31 días)',
       monthly: 'Mensual',
       quarterly: 'Trimestral',
       yearly: 'Anual',
@@ -1479,6 +1486,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       currentPeriod: 'Période actuelle',
       overviewTitle: 'Aperçu des Performances',
       overviewSubtitle: 'Trajectoire Revenus & Bénéfices',
+      daily: 'Quotidien (Max 31 jours)',
       monthly: 'Mensuel',
       quarterly: 'Trimestriel',
       yearly: 'Annuel',

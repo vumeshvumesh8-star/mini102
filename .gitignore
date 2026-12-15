@@ -6,6 +6,8 @@ dist/
 dist-ssr/
 *.local
 *.tsbuildinfo
+clarionbi-project-export/
+clarionbi-project.zip
 
 # Environment variables (never commit real credentials)
 .env

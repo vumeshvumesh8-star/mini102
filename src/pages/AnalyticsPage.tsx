@@ -13,7 +13,9 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  FeaturePopOutModal,
   Input,
+  PopOutButton,
   Select,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
@@ -35,6 +37,7 @@ export function AnalyticsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'computed' | 'unavailable'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMetric, setSelectedMetric] = useState<MetricResult | null>(null);
+  const [popOutMetricsOpen, setPopOutMetricsOpen] = useState(false);
 
   const hasAnyData = Boolean(activeDataset) || userDatasets.length > 0;
 
@@ -130,7 +133,7 @@ export function AnalyticsPage() {
           </Card>
 
           <Card padding="sm">
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-4">
               <Input
                 placeholder="Search metric name or formula..."
                 value={searchQuery}
@@ -159,6 +162,12 @@ export function AnalyticsPage() {
                   { label: 'N/A (Insufficient Data)', value: 'unavailable' },
                 ]}
               />
+              <div className="flex items-center justify-end">
+                <PopOutButton
+                  onClick={() => setPopOutMetricsOpen(true)}
+                  label="Pop Out Metrics View"
+                />
+              </div>
             </div>
           </Card>
 
@@ -178,6 +187,12 @@ export function AnalyticsPage() {
                     </CardTitle>
                     <CardDescription className="mt-1">{metric.description}</CardDescription>
                   </div>
+                  <PopOutButton
+                    iconOnly
+                    onClick={() => setSelectedMetric(metric)}
+                    ariaLabel={`Pop out ${metric.name}`}
+                    label={`Pop Out ${metric.name}`}
+                  />
                 </CardHeader>
 
                 <CardContent className="space-y-3">
@@ -228,6 +243,42 @@ export function AnalyticsPage() {
         currency={businessProfile.currency}
         onClose={() => setSelectedMetric(null)}
       />
+
+      <FeaturePopOutModal
+        isOpen={popOutMetricsOpen}
+        onClose={() => setPopOutMetricsOpen(false)}
+        title={`Financial Analytics (${filteredMetrics.length} Metrics)`}
+        description={`Period: ${financialInputs.calculationPeriod}`}
+        popoutPath="/analytics"
+      >
+        <div className="grid gap-3 md:grid-cols-2">
+          {filteredMetrics.map((metric) => (
+            <div
+              key={`pop-${metric.id}`}
+              className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900">
+                  #{metric.number} {metric.name}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-500">{metric.formula}</p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-sm font-bold text-slate-900">
+                  {metric.status === 'computed'
+                    ? formatMetricValue(metric.value, metric.unit, businessProfile.currency)
+                    : 'N/A'}
+                </p>
+                {metric.status === 'computed' && metric.deltaPct !== null && (
+                  <p className="text-[11px] font-medium text-slate-600">
+                    {formatDeltaPercent(metric.deltaPct)}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </FeaturePopOutModal>
     </div>
   );
 }

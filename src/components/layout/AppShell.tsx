@@ -29,6 +29,7 @@ import { ALL_USER_DATASETS_ID } from '@/context/WorkspaceContext';
 import { useAuth } from '@/context/useAuth';
 import { useWorkspace } from '@/context/useWorkspace';
 import { getTranslations, SUPPORTED_LANGUAGES, SUPPORTED_THEMES } from '@/i18n/translations';
+import { buildWorkspaceReturnPath, openFeaturePopoutWindow } from '@/lib/popout';
 import type { CurrencyCode, DateRangePreset, LanguageCode, ThemeMode } from '@/types/bi';
 import { APP_NAV_ITEMS } from './navigation';
 
@@ -54,10 +55,6 @@ export function AppShell() {
   const [searchFocused, setSearchFocused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Right-side AI Assistant docked panel (open by default on desktop all-in-one frame)
-  const [rightAiOpen, setRightAiOpen] = useState(true);
-  const [mobileAiOpen, setMobileAiOpen] = useState(false);
-
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
@@ -79,12 +76,18 @@ export function AppShell() {
     markAllNotificationsRead,
     workspacePreferences,
     updateWorkspacePreferences,
+    isRightAiOpen: rightAiOpen,
+    setRightAiOpen,
+    isMobileAiOpen: mobileAiOpen,
+    setIsMobileAiOpen: setMobileAiOpen,
   } = useWorkspace();
 
   const t = getTranslations(workspacePreferences.language);
   const currentThemeOption =
     SUPPORTED_THEMES.find((opt) => opt.id === workspacePreferences.theme) ?? SUPPORTED_THEMES[0];
   const mobileMenuOpen = openMenuPath === location.pathname;
+  const isPopoutWindow = new URLSearchParams(location.search).get('popout') === '1';
+  const activeNavItem = APP_NAV_ITEMS.find((item) => item.path === location.pathname);
 
   const searchResults = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -131,7 +134,7 @@ export function AppShell() {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [setMobileAiOpen]);
 
   function handlePresetChange(nextPreset: DateRangePreset) {
     if (nextPreset === 'custom') {
@@ -151,14 +154,17 @@ export function AppShell() {
     setCustomDateModalOpen(false);
   }
 
-  function handlePopOutWindow() {
-    const popup = window.open(
-      window.location.href,
-      'clarionbi_popout',
-      'noopener,noreferrer,width=1366,height=860'
-    );
-    if (!popup) {
-      setRightAiOpen(true);
+  function handlePopOutWindow(targetPath?: string) {
+    const pathToOpen = targetPath ?? `${location.pathname}${location.search}`;
+    const opened = openFeaturePopoutWindow(pathToOpen, `clarionbi_${targetPath ?? location.pathname}`);
+    if (!opened) {
+      if (targetPath && targetPath !== location.pathname) {
+        const params = new URLSearchParams();
+        params.set('popout', '1');
+        navigate(`${targetPath}?${params.toString()}`);
+      } else {
+        setRightAiOpen(true);
+      }
     }
   }
 
@@ -229,15 +235,16 @@ export function AppShell() {
                 <ul className="space-y-0.5">
                   {items.map((item) => {
                     const Icon = item.icon;
+                    const itemLabel = t.navItems[item.path] ?? item.label;
                     return (
-                      <li key={item.path}>
+                      <li key={item.path} className="group flex items-center gap-1">
                         <NavLink
                           to={item.path}
-                          title={t.navItems[item.path] ?? item.label}
+                          title={itemLabel}
                           onClick={() => setOpenMenuPath(null)}
                           className={({ isActive }) =>
                             [
-                              'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all',
+                              'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all',
                               isCollapsedDesktop ? 'justify-center px-2' : '',
                               isActive
                                 ? 'bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6] text-white shadow-sm'
@@ -247,9 +254,20 @@ export function AppShell() {
                         >
                           <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                           {!isCollapsedDesktop && (
-                            <span className="truncate">{t.navItems[item.path] ?? item.label}</span>
+                            <span className="truncate">{itemLabel}</span>
                           )}
                         </NavLink>
+                        {!isCollapsedDesktop && (
+                          <button
+                            type="button"
+                            onClick={() => handlePopOutWindow(item.path)}
+                            aria-label={`Pop out ${itemLabel}`}
+                            title={`${t.common.popOut}: ${itemLabel}`}
+                            className="cursor-pointer rounded-lg p-1.5 text-slate-400 opacity-75 transition-all hover:bg-slate-100 hover:text-[var(--bi-brand-primary)] group-hover:opacity-100 focus:opacity-100"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -284,15 +302,17 @@ export function AppShell() {
         Skip to main content
       </a>
 
-      {/* Desktop Left Sidebar inside All-in-One Frame */}
-      <aside
-        className={[
-          'hidden shrink-0 transition-all duration-200 lg:block lg:h-screen',
-          sidebarCollapsed ? 'w-16' : 'w-60',
-        ].join(' ')}
-      >
-        {sidebarContent(sidebarCollapsed)}
-      </aside>
+      {/* Desktop Left Sidebar inside All-in-One Frame (hidden in ?popout=1 window) */}
+      {!isPopoutWindow && (
+        <aside
+          className={[
+            'hidden shrink-0 transition-all duration-200 lg:block lg:h-screen',
+            sidebarCollapsed ? 'w-16' : 'w-60',
+          ].join(' ')}
+        >
+          {sidebarContent(sidebarCollapsed)}
+        </aside>
+      )}
 
       {/* Mobile/tablet slide-over left sidebar */}
       {mobileMenuOpen && (
@@ -512,17 +532,32 @@ export function AppShell() {
                 </select>
               </div>
 
-              {/* Pop-Out Window Button */}
-              <button
-                type="button"
-                onClick={handlePopOutWindow}
-                aria-label={t.common.popOut}
-                title={t.common.popOut}
-                className="flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">{t.common.popOut}</span>
-              </button>
+              {/* Pop-Out Window / Return to Full Workspace Button */}
+              {isPopoutWindow ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(buildWorkspaceReturnPath(location.pathname, location.search))}
+                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--bi-brand-primary)] hover:bg-indigo-500/20"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Full Workspace</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handlePopOutWindow()}
+                  aria-label={t.common.popOut}
+                  title={
+                    activeNavItem
+                      ? `${t.common.popOut}: ${t.navItems[activeNavItem.path] ?? activeNavItem.label}`
+                      : t.common.popOut
+                  }
+                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden xl:inline">{t.common.popOut}</span>
+                </button>
+              )}
 
               {/* Toggle Right AI Assistant Panel */}
               <button

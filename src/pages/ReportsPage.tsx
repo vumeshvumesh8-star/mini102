@@ -27,7 +27,9 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  FeaturePopOutModal,
   Input,
+  PopOutButton,
   Select,
   type TableColumn,
 } from '@/components/ui';
@@ -70,6 +72,7 @@ export function ReportsPage() {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
+  const [popOutSection, setPopOutSection] = useState<'preview' | 'history' | null>(null);
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
 
@@ -336,6 +339,11 @@ export function ReportsPage() {
                   {new Date(reportDoc.generatedAt).toLocaleString()}
                 </CardDescription>
               </div>
+              <PopOutButton
+                iconOnly
+                onClick={() => setPopOutSection('preview')}
+                ariaLabel="Pop out Report Preview"
+              />
             </CardHeader>
 
             <CardContent className="space-y-6">
@@ -516,6 +524,11 @@ export function ReportsPage() {
             </CardTitle>
             <CardDescription>Session log of exported PDF, CSV, and Excel reports</CardDescription>
           </div>
+          <PopOutButton
+            iconOnly
+            onClick={() => setPopOutSection('history')}
+            ariaLabel="Pop out Export History"
+          />
         </CardHeader>
         <CardContent>
           <DataTable
@@ -527,6 +540,62 @@ export function ReportsPage() {
           />
         </CardContent>
       </Card>
+
+      <FeaturePopOutModal
+        isOpen={popOutSection !== null}
+        onClose={() => setPopOutSection(null)}
+        title={
+          popOutSection === 'preview'
+            ? `${reportDoc.businessName} — ${reportDoc.title}`
+            : `Export History (${exportLogs.length})`
+        }
+        description={
+          popOutSection === 'preview'
+            ? `Dataset: ${reportDoc.datasetName} • Period: ${reportDoc.dateRangeLabel}`
+            : 'Session log of exported PDF, CSV, and Excel reports'
+        }
+        popoutPath="/reports"
+      >
+        {popOutSection === 'preview' && (
+          <div className="space-y-4">
+            {reportDoc.kpis.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-semibold text-slate-600">Metric</th>
+                      <th className="px-3 py-2 text-right font-semibold text-slate-600">Value</th>
+                      <th className="px-3 py-2 text-left font-semibold text-slate-600">Type</th>
+                      <th className="px-3 py-2 text-left font-semibold text-slate-600">Delta</th>
+                      <th className="px-3 py-2 text-left font-semibold text-slate-600">Formula</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportDoc.kpis.map((k) => (
+                      <tr key={`pop-${k.name}`}>
+                        <td className="px-3 py-2 font-medium text-slate-900">{k.name}</td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">{k.value}</td>
+                        <td className="px-3 py-2 text-slate-600">{k.kind}</td>
+                        <td className="px-3 py-2 text-slate-600">{k.delta}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{k.formula}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+        {popOutSection === 'history' && (
+          <DataTable
+            columns={logColumns}
+            data={exportLogs}
+            rowKey={(r) => `pop-${r.id}`}
+            emptyTitle="No reports exported yet"
+            emptyDescription="Choose a report type above and click Export PDF, Export CSV, or Export Excel."
+          />
+        )}
+      </FeaturePopOutModal>
     </div>
   );
 }

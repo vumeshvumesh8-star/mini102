@@ -8,13 +8,15 @@ export interface ModalProps {
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
 }
 
 const SIZE_MAP: Record<NonNullable<ModalProps['size']>, string> = {
   sm: 'max-w-md',
   md: 'max-w-lg',
   lg: 'max-w-2xl',
+  xl: 'max-w-5xl',
+  full: 'max-w-[94vw]',
 };
 
 /**
@@ -81,7 +83,14 @@ export function Modal({
           </button>
         </div>
 
-        <div className="max-h-[70vh] overflow-y-auto px-6 py-4">{children}</div>
+        <div
+          className={[
+            'overflow-y-auto px-6 py-4',
+            size === 'xl' || size === 'full' ? 'max-h-[82vh]' : 'max-h-[70vh]',
+          ].join(' ')}
+        >
+          {children}
+        </div>
 
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">

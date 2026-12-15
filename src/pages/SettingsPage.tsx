@@ -22,7 +22,9 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  FeaturePopOutModal,
   Input,
+  PopOutButton,
   Select,
   Tooltip,
 } from '@/components/ui';
@@ -106,6 +108,7 @@ export function SettingsPage() {
   } | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmClearLogsOpen, setConfirmClearLogsOpen] = useState(false);
+  const [popOutSecurityOpen, setPopOutSecurityOpen] = useState(false);
 
   function showSuccess(title: string, description: string) {
     setFeedbackBanner({ tone: 'success', title, description });
@@ -619,7 +622,14 @@ export function SettingsPage() {
                 </CardDescription>
               </div>
             </div>
-            <Tooltip content="Live RLS and Edge rate limits execute on PostgreSQL/Deno once migrations 001–004 and Edge Functions are deployed." />
+            <div className="flex items-center gap-2">
+              <Tooltip content="Live RLS and Edge rate limits execute on PostgreSQL/Deno once migrations 001–004 and Edge Functions are deployed." />
+              <PopOutButton
+                iconOnly
+                onClick={() => setPopOutSecurityOpen(true)}
+                ariaLabel="Pop out Security Verification"
+              />
+            </div>
           </CardHeader>
           <CardContent className="space-y-3 text-xs text-slate-700">
             <ul className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
@@ -699,6 +709,29 @@ export function SettingsPage() {
         confirmLabel="Clear Session Logs"
         tone="danger"
       />
+
+      <FeaturePopOutModal
+        isOpen={popOutSecurityOpen}
+        onClose={() => setPopOutSecurityOpen(false)}
+        title="Security Verification & Environment Summary"
+        description={`Active business: ${businessProfile.businessName} • Currency: ${businessProfile.currency}`}
+        popoutPath="/settings"
+      >
+        <div className="space-y-3 text-xs text-slate-700">
+          <p>
+            <strong>Authentication:</strong> {user ? `Signed in (${user.email})` : isLocalPreview ? 'Offline Local Preview' : 'Guest'}
+          </p>
+          <p>
+            <strong>AI Endpoint:</strong> Supabase Edge Function (<code>ai-assistant</code>) with server-side <code>GEMINI_API_KEY</code> secret.
+          </p>
+          <p>
+            <strong>Database Security:</strong> Row Level Security (<code>auth.uid()</code>) + authenticated role privileges across all 19 tables.
+          </p>
+          <p>
+            <strong>Upload Protection:</strong> `.csv`/MIME validation, 10 MB cap, 50,000-row limit, formula injection neutralization.
+          </p>
+        </div>
+      </FeaturePopOutModal>
     </div>
   );
 }

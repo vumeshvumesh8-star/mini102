@@ -68,6 +68,12 @@ export interface WorkspaceContextValue {
   exportLogs: ExportLogItem[];
   recordExportLog: (log: Omit<ExportLogItem, 'id' | 'createdAt'>) => void;
   clearExportLogs: () => void;
+
+  isRightAiOpen: boolean;
+  setRightAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  isMobileAiOpen: boolean;
+  setIsMobileAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  openRightAiPanel: () => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);

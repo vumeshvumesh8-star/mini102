@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { ErrorBoundary, LoadingIndicator } from '@/components/ui';
+import { useAuth } from '@/context/useAuth';
 import { AuthProvider } from '@/context/AuthContext';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { ConnectionTestPage } from '@/pages/ConnectionTestPage';
@@ -54,6 +55,14 @@ function RouteLoadingFallback() {
   );
 }
 
+function RootEntryRoute() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return <RouteLoadingFallback />;
+  }
+  return <Navigate to={user ? '/dashboard' : '/login'} replace />;
+}
+
 export function App() {
   return (
     <ErrorBoundary>
@@ -63,6 +72,7 @@ export function App() {
             <Suspense fallback={<RouteLoadingFallback />}>
               <Routes>
                 {/* Public authentication & connection diagnostic routes */}
+                <Route path="/" element={<RootEntryRoute />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -77,7 +87,6 @@ export function App() {
                     </ProtectedRoute>
                   }
                 >
-                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/data-upload" element={<DataUploadPage />} />
                   <Route path="/analytics" element={<AnalyticsPage />} />

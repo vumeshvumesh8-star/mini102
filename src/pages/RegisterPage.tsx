@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Building2, Lock, Mail } from 'lucide-react';
 import { z } from 'zod';
 import { AuthLayout } from '@/components/layout';
 import { AlertBanner, Button, Input } from '@/components/ui';
+import { envConfig } from '@/config/env';
 import { useAuth } from '@/context/useAuth';
 
 const registerSchema = z
@@ -20,14 +21,21 @@ const registerSchema = z
 
 type RegisterErrors = Partial<Record<'businessName' | 'email' | 'password' | 'confirmPassword', string>>;
 
+interface RegisterPrefillState {
+  email?: string;
+  password?: string;
+}
+
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { signUp, isSupabaseConfigured } = useAuth();
+  const location = useLocation();
+  const prefill = (location.state as RegisterPrefillState | null) ?? {};
+  const { signUp, isSupabaseConfigured, enterLocalPreview } = useAuth();
 
   const [businessName, setBusinessName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [email, setEmail] = useState(prefill.email ?? '');
+  const [password, setPassword] = useState(prefill.password ?? '');
+  const [confirmPassword, setConfirmPassword] = useState(prefill.password ?? '');
   const [fieldErrors, setFieldErrors] = useState<RegisterErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmationNotice, setConfirmationNotice] = useState<string | null>(null);
@@ -104,7 +112,26 @@ export function RegisterPage() {
         <AlertBanner
           tone="error"
           title="Registration failed"
-          description={submitError}
+          description={
+            /failed to fetch|network|load failed/i.test(submitError)
+              ? 'Cannot reach Supabase Auth server right now (your Supabase project may be paused/INACTIVE in Supabase Dashboard). Restore it in Supabase Dashboard, or open Offline Local Mode.'
+              : submitError
+          }
+          action={
+            /failed to fetch|network|load failed/i.test(submitError) && envConfig.allowLocalPreview ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  enterLocalPreview();
+                  navigate('/dashboard', { replace: true });
+                }}
+              >
+                Open Dashboard (Local Mode)
+              </Button>
+            ) : undefined
+          }
           className="mb-5"
         />
       )}

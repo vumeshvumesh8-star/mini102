@@ -117,6 +117,26 @@ describe('Stage 3: Supabase Connection Test & Database Access', () => {
     expect(envExample).not.toMatch(/sb_publishable_[A-Za-z0-9]/);
   });
 
+  it('treats anon 401/42501 permission denied on businesses as connected_unauthenticated (RLS active)', async () => {
+    const anonRlsClient = {
+      auth: {
+        getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
+      },
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          limit: vi.fn(async () => ({
+            error: { code: '42501', message: 'permission denied for table businesses' },
+            status: 401,
+          })),
+        })),
+      })),
+    } as unknown as SupabaseClient;
+
+    const report = await runSupabaseConnectionTest(anonRlsClient);
+    expect(report.overallStatus).toBe('connected_unauthenticated');
+    expect(report.checks[2]?.passed).toBe(true);
+  });
+
   it('ensures user business and reads datasets scoped to business_id', async () => {
     const fakeUser = {
       id: '11111111-1111-1111-1111-111111111111',

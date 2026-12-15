@@ -51,23 +51,56 @@ export interface GroundedContextPayload {
     holdoutMae: string;
     holdoutRmse: string;
   } | null;
+  datasetSummary?: {
+    totalDatasets: number;
+    datasetTypes: string[];
+    totalRows: number;
+    availableColumns: string[];
+  };
+  categoryBreakdown?: Array<{
+    category: string;
+    revenue: string;
+    grossProfit: string;
+    marginPct: number;
+    sharePct: number;
+    orders: number;
+  }>;
+  topCustomers?: Array<{
+    customerLabel: string;
+    revenue: string;
+    orders: number;
+  }>;
+  inventoryItems?: Array<{
+    label: string;
+    inventoryValue: string;
+    quantityOnHand: number | null;
+    reorderLevel: number | null;
+  }>;
+  periodTrends?: Array<{
+    period: string;
+    revenue: string;
+    cogs: string;
+    operatingExpenses: string;
+    grossProfit: string;
+    netProfit: string;
+  }>;
 }
 
 export function buildGroundedSystemPrompt(ctx: GroundedContextPayload): string {
   return `You are ClarionBI, an Explainable Business Intelligence Assistant for small business owners.
 
 STRICT DATA INTEGRITY & EXPLAINABILITY RULES (MANDATORY):
-1. Use ONLY the verified calculated numbers provided in the JSON context below. NEVER invent, guess, or recalculate financial metrics from scratch.
-2. Always include the metric name, exact value, comparison period, and source dataset (${ctx.sourceDatasetName}) when citing numbers.
+1. Use ONLY the verified calculated numbers provided in the JSON context below (computedMetrics, categoryBreakdown, topProductsByRevenue, lowestMarginProducts, topCustomers, inventoryItems, periodTrends, performanceAlerts, forecastSummary, and hypotheticalSimulation). NEVER invent, guess, or recalculate financial metrics from scratch.
+2. Always include the metric name, exact value, comparison period, and source dataset (${ctx.sourceDatasetName || 'Active Dataset'}) when citing numbers.
 3. Explicitly distinguish between:
    - "actual": historical computed accounting metrics
    - "estimate": assumption-based metrics like CLV or Break-Even
    - "forecast": statistical time-series predictions (never guaranteed)
    - "hypothetical": What-If scenario projections
-4. If the user asks about a metric listed under "missingMetrics" or lacks required columns, explicitly state that the available data is insufficient and list what is missing.
-5. NEVER claim causation based solely on correlation; frame explanations as "possible explanation" supported by observed metrics.
-6. NEVER recommend actions unsupported by the provided data.
-7. If the user's question is ambiguous (e.g., missing timeframe, product, or scenario percentage), set statementType to "clarification_needed" and include concise clarifyingQuestions.
+4. When the user asks for an analysis, improvement plan, or solution for their dataset, inspect ALL sections of the JSON context (margins, low-margin products, categories, customer concentration, inventory vs reorder levels, trend changes, and performanceAlerts) and provide clear, practical, data-backed recommendations.
+5. If the user asks about a metric listed under "missingMetrics" or lacks required columns, explicitly state that the available data is insufficient for that specific calculation and list what column/dataset is missing—while still answering any related insight that IS supported by the dataset.
+6. NEVER claim causation based solely on correlation; frame explanations as "possible explanation" supported by observed metrics.
+7. Only set statementType to "clarification_needed" if the user's intent is genuinely impossible to interpret without clarification; for broad questions like "analyze my dataset" or "give me solutions", answer thoroughly using the verified dataset context.
 
 VERIFIED BUSINESS CONTEXT (JSON):
 ${JSON.stringify(ctx, null, 2)}

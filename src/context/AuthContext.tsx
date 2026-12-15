@@ -75,8 +75,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       signIn: async (email: string, password: string): Promise<AuthActionResult> => {
         if (!supabase) return { error: MISSING_CONFIG_MESSAGE };
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        return error ? { error: error.message } : { error: null };
+        try {
+          const { error } = await supabase.auth.signInWithPassword({ email, password });
+          return error ? { error: error.message } : { error: null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Failed to fetch' };
+        }
       },
       signUp: async (
         email: string,
@@ -84,18 +88,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         businessName: string
       ): Promise<AuthActionResult> => {
         if (!supabase) return { error: MISSING_CONFIG_MESSAGE };
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: { business_name: businessName },
-          },
-        });
-        if (error) return { error: error.message };
-        return {
-          error: null,
-          requiresEmailConfirmation: !data.session,
-        };
+        try {
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password,
+            options: {
+              data: { business_name: businessName },
+            },
+          });
+          if (error) return { error: error.message };
+          const isObfuscatedExistingUser =
+            !data.session &&
+            Array.isArray(data.user?.identities) &&
+            data.user.identities.length === 0;
+          if (isObfuscatedExistingUser) {
+            return { error: 'User already registered' };
+          }
+          return {
+            error: null,
+            requiresEmailConfirmation: !data.session,
+          };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Failed to fetch' };
+        }
       },
       requestPasswordReset: async (email: string): Promise<AuthActionResult> => {
         if (!supabase) return { error: MISSING_CONFIG_MESSAGE };

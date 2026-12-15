@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Check, Copy, HelpCircle, Info, Lightbulb, ShieldCheck } from 'lucide-react';
+import { Check, Copy, HelpCircle, Info, Lightbulb, ShieldCheck, Square, Volume2 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import type { AiStatementType, ExplainableAiResponse } from '@/types/ai';
 
 export interface ExplainabilityCardProps {
   payload: ExplainableAiResponse;
   onSelectClarification?: (question: string) => void;
+  isSpeaking?: boolean;
+  onToggleSpeak?: () => void;
 }
 
 const STATEMENT_BADGE: Record<AiStatementType, { label: string; tone: 'brand' | 'warning' | 'success' | 'neutral' }> = {
@@ -47,6 +49,8 @@ function buildCopyText(payload: ExplainableAiResponse): string {
 export function ExplainabilityCard({
   payload,
   onSelectClarification,
+  isSpeaking = false,
+  onToggleSpeak,
 }: ExplainabilityCardProps) {
   const [copied, setCopied] = useState(false);
   const badgeInfo = STATEMENT_BADGE[payload.statementType];
@@ -72,14 +76,34 @@ export function ExplainabilityCard({
             </span>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void handleCopy()}
-          leftIcon={copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
+        <div className="flex items-center gap-1">
+          {onToggleSpeak && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onToggleSpeak}
+              aria-label={isSpeaking ? 'Stop voice answer' : 'Play voice answer'}
+              leftIcon={
+                isSpeaking ? (
+                  <Square className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )
+              }
+            >
+              {isSpeaking ? 'Stop Voice' : 'Listen'}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleCopy()}
+            leftIcon={copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
       </div>
 
       <p className="whitespace-pre-wrap leading-relaxed text-slate-900">

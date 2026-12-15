@@ -100,8 +100,16 @@ export async function runSupabaseConnectionTest(
       .select('id')
       .limit(1);
 
-    if (tableError || tableStatus === 404) {
-      const msgLower = (tableError?.message ?? '').toLowerCase();
+    const msgLower = (tableError?.message ?? '').toLowerCase();
+    const rlsProtectedAnon =
+      !user &&
+      Boolean(tableError) &&
+      (tableStatus === 401 ||
+        tableStatus === 403 ||
+        tableError?.code === '42501' ||
+        msgLower.includes('permission denied'));
+
+    if ((tableError || tableStatus === 404) && !rlsProtectedAnon) {
       const missingTable =
         tableStatus === 404 ||
         tableError?.code === '42P01' ||
@@ -114,7 +122,7 @@ export async function runSupabaseConnectionTest(
         name: 'PostgreSQL Schema & RLS',
         passed: false,
         detail: missingTable
-          ? 'Tables not found (HTTP 404). Apply supabase/migrations/001_initial_schema.sql, 002_rls_policies.sql, 003_dataset_types_and_inventory.sql, and 004_security_hardening_and_preferences.sql.'
+          ? 'Tables not found (HTTP 404). Apply supabase/SAFE_SCHEMA_AND_RLS_SETUP.sql (or migrations 001–004) in the Supabase SQL Editor.'
           : tableError?.message || `Database check failed (HTTP ${tableStatus}).`,
       });
 
@@ -131,7 +139,9 @@ export async function runSupabaseConnectionTest(
     checks.push({
       name: 'PostgreSQL Schema & RLS',
       passed: true,
-      detail: 'businesses table reachable with Row Level Security enforced.',
+      detail: rlsProtectedAnon
+        ? 'businesses table exists and Row Level Security blocks anonymous reads.'
+        : 'businesses table reachable with Row Level Security enforced.',
     });
 
     if (!user) {

@@ -25,6 +25,22 @@ describe('Stage 6: Granularity & Chart Data Builders', () => {
     // Without income statements (no D&A), EBITDA value stays null so it is never fabricated
     const withoutDa = buildGranularTimeSeries(DEMO_DATASET.records, [], 'monthly');
     expect(withoutDa.every((p) => !p.hasExplicitEbitda && p.ebitdaValue === null)).toBe(true);
+
+    // Daily chart granularity caps output at up to 31 days
+    const fortyFiveDays = Array.from({ length: 45 }, (_, idx) => {
+      const dt = new Date(Date.UTC(2026, 0, 1 + idx)).toISOString().slice(0, 10);
+      return {
+        id: `d-${idx}`,
+        record_date: dt,
+        revenue: 1000 + idx,
+        cogs: 400,
+        operating_expenses: 200,
+      };
+    });
+    const daily = buildGranularTimeSeries(fortyFiveDays, [], 'daily');
+    expect(daily).toHaveLength(31);
+    expect(daily[0]?.period).toBe('2026-01-15');
+    expect(daily[30]?.period).toBe('2026-02-14');
   });
 
   it('builds customer and inventory performance series from demo datasets', () => {

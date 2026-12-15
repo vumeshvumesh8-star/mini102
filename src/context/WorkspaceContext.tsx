@@ -216,6 +216,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>([]);
   const [exportLogs, setExportLogs] = useState<ExportLogItem[]>([]);
+  const [isRightAiOpen, setRightAiOpen] = useState<boolean>(true);
+  const [isMobileAiOpen, setIsMobileAiOpen] = useState<boolean>(false);
+
+  const openRightAiPanel = useCallback(() => {
+    setRightAiOpen(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsMobileAiOpen(true);
+    }
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        document.getElementById('right-ai-input')?.focus();
+      });
+    }
+  }, []);
 
   const addNotification = useCallback(
     (item: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
@@ -518,6 +532,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
             return prevSel ? ALL_USER_DATASETS_ID : persisted.id;
           });
+          setDateRange({ preset: 'all', startDate: '', endDate: '' });
 
           if (workspacePreferences.notifications.uploadValidation) {
             addNotification({
@@ -570,6 +585,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return nextSelected;
       });
+      setDateRange({ preset: 'all', startDate: '', endDate: '' });
 
       if (workspacePreferences.notifications.uploadValidation) {
         addNotification({
@@ -860,6 +876,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       exportLogs,
       recordExportLog,
       clearExportLogs,
+      isRightAiOpen,
+      setRightAiOpen,
+      isMobileAiOpen,
+      setIsMobileAiOpen,
+      openRightAiPanel,
     }),
     [
       userProfile,
@@ -898,6 +919,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       exportLogs,
       recordExportLog,
       clearExportLogs,
+      isRightAiOpen,
+      isMobileAiOpen,
+      openRightAiPanel,
     ]
   );
 

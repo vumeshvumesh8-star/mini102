@@ -34,6 +34,7 @@ export interface ExplainableAiResponse {
   providerMetadata?: {
     provider?: string;
     model?: string;
+    fallbackUsed?: boolean;
   };
 }
 
@@ -123,4 +124,37 @@ export interface GroundedAiContext {
     holdoutMae: string;
     holdoutRmse: string;
   } | null;
+  datasetSummary?: {
+    totalDatasets: number;
+    datasetTypes: string[];
+    totalRows: number;
+    availableColumns: string[];
+  };
+  categoryBreakdown?: Array<{
+    category: string;
+    revenue: string;
+    grossProfit: string;
+    marginPct: number;
+    sharePct: number;
+    orders: number;
+  }>;
+  topCustomers?: Array<{
+    customerLabel: string;
+    revenue: string;
+    orders: number;
+  }>;
+  inventoryItems?: Array<{
+    label: string;
+    inventoryValue: string;
+    quantityOnHand: number | null;
+    reorderLevel: number | null;
+  }>;
+  periodTrends?: Array<{
+    period: string;
+    revenue: string;
+    cogs: string;
+    operatingExpenses: string;
+    grossProfit: string;
+    netProfit: string;
+  }>;
 }

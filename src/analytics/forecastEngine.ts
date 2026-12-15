@@ -102,6 +102,22 @@ function addMonths(ym: string, offset: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function addDays(ymd: string, offset: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + offset));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatDayLabel(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  });
+}
+
 export function detectMissingCalendarMonths(sortedMonths: string[]): string[] {
   if (sortedMonths.length < 2) return [];
   const present = new Set(sortedMonths);
@@ -265,6 +281,54 @@ export function extractTargetMonthlySeries(
   return { series, missingPeriods, unit, targetLabel };
 }
 
+function extractTargetDailySeries(
+  datasets: DatasetInfo[],
+  dateRange: DateRangeFilter,
+  target: ForecastTarget,
+  productName?: string
+): MonthlyTargetPoint[] {
+  const salesRaw = datasets
+    .filter((d) => d.datasetType === 'sales_transactions')
+    .flatMap((d) => d.records);
+  const { current: salesRecords } = filterSalesRecordsByDateRange(salesRaw, dateRange);
+  if (salesRecords.length === 0) return [];
+
+  const buckets = new Map<string, number>();
+  for (const r of salesRecords) {
+    if (!r.record_date || r.record_date.length < 10) continue;
+    const dayKey = r.record_date.slice(0, 10);
+    let val: number | null = null;
+    if (target === 'revenue' && typeof r.revenue === 'number') {
+      val = r.revenue;
+    } else if (target === 'sales_units' && typeof r.quantity === 'number') {
+      val = r.quantity;
+    } else if (target === 'gross_profit' && typeof r.revenue === 'number' && typeof r.cogs === 'number') {
+      val = r.revenue - r.cogs;
+    } else if (
+      target === 'net_profit' &&
+      typeof r.revenue === 'number' &&
+      typeof r.cogs === 'number' &&
+      typeof r.operating_expenses === 'number'
+    ) {
+      val = r.revenue - r.cogs - r.operating_expenses - (r.marketing_spend ?? 0);
+    } else if (target === 'product_sales' && productName && r.product_name?.trim() === productName && typeof r.revenue === 'number') {
+      val = r.revenue;
+    }
+    if (val !== null) {
+      buckets.set(dayKey, (buckets.get(dayKey) ?? 0) + val);
+    }
+  }
+
+  return Array.from(buckets.keys())
+    .sort()
+    .slice(-90)
+    .map((day) => ({
+      period: day,
+      label: formatDayLabel(day),
+      value: Number(buckets.get(day)!.toFixed(2)),
+    }));
+}
+
 function calcMaeAndRmse(actuals: number[], preds: number[]): { mae: number; rmse: number } {
   if (actuals.length === 0) return { mae: 0, rmse: 0 };
   let absSum = 0;
@@ -377,8 +441,19 @@ export function generateStage8Forecast(
   productName?: string,
   isDemoData = false
 ): Stage8ForecastReport {
-  const { series, missingPeriods, unavailableReason, unit, targetLabel } =
-    extractTargetMonthlySeries(datasets, dateRange, target, productName);
+  const monthlyResult = extractTargetMonthlySeries(datasets, dateRange, target, productName);
+  const dailyFallback =
+    !monthlyResult.unavailableReason && monthlyResult.series.length < 4
+      ? extractTargetDailySeries(datasets, dateRange, target, productName)
+      : [];
+  const isDailySeries = dailyFallback.length >= 4;
+  const series = isDailySeries ? dailyFallback : monthlyResult.series;
+  const missingPeriods = isDailySeries ? [] : monthlyResult.missingPeriods;
+  const unavailableReason = monthlyResult.unavailableReason;
+  const unit = monthlyResult.unit;
+  const targetLabel = isDailySeries
+    ? `${monthlyResult.targetLabel.replace(/^Monthly /, 'Daily ')}`
+    : monthlyResult.targetLabel;
 
   const estimateDisclaimer =
     'All forecast numbers are statistical estimates derived from historical patterns and are not guaranteed future results.';
@@ -568,10 +643,10 @@ export function generateStage8Forecast(
 
   const lastPeriod = series[series.length - 1].period;
   const futureRows: FutureForecastRow[] = futurePreds.map((pred, idx) => {
-    const futurePeriod = addMonths(lastPeriod, idx + 1);
+    const futurePeriod = isDailySeries ? addDays(lastPeriod, idx + 1) : addMonths(lastPeriod, idx + 1);
     return {
       period: futurePeriod,
-      label: formatMonthLabel(futurePeriod),
+      label: isDailySeries ? formatDayLabel(futurePeriod) : formatMonthLabel(futurePeriod),
       predicted: Number(pred.toFixed(2)),
       lowerBound: futureLowers[idx],
       upperBound: futureUppers[idx],
@@ -601,10 +676,16 @@ export function generateStage8Forecast(
     })),
   ];
 
+  const periodUnitLabel = isDailySeries ? 'day(s)' : 'month(s)';
   const limitations: string[] = [
     estimateDisclaimer,
-    `Evaluated via chronological split (${trainCount} training month(s) → ${testCount} holdout test month(s)) to prevent future data leakage.`,
+    `Evaluated via chronological split (${trainCount} training ${periodUnitLabel} → ${testCount} holdout test ${periodUnitLabel}) to prevent future data leakage.`,
   ];
+  if (isDailySeries) {
+    limitations.push(
+      `Only ${monthlyResult.series.length} monthly period(s) were available, so ClarionBI automatically analyzed ${series.length} chronological daily periods.`
+    );
+  }
 
   if (!canUseTrendModels) {
     limitations.push(

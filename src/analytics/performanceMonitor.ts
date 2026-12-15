@@ -91,6 +91,20 @@ export function computeTrailingMovingAverage(
   return sum / safeWindow;
 }
 
+function formatPeriodLabel(periodKey: string): string {
+  if (periodKey.length === 10) {
+    const [y, m, d] = periodKey.split('-').map(Number);
+    if (y && m && d) {
+      return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        timeZone: 'UTC',
+      });
+    }
+  }
+  return formatMonthLabel(periodKey);
+}
+
 /**
  * Pure explainable performance monitoring & statistical anomaly detection engine.
  * Combines trailing moving averages, period-over-period % changes, Z-scores,
@@ -136,9 +150,9 @@ export function analyzeBusinessPerformance(
     }
   >();
 
-  const ensureMonth = (ym: string) => {
-    if (!monthBuckets.has(ym)) {
-      monthBuckets.set(ym, {
+  const ensureBucket = (key: string) => {
+    if (!monthBuckets.has(key)) {
+      monthBuckets.set(key, {
         revenue: 0,
         cogs: 0,
         hasCogs: false,
@@ -147,12 +161,18 @@ export function analyzeBusinessPerformance(
         inventoryValues: [],
       });
     }
-    return monthBuckets.get(ym)!;
+    return monthBuckets.get(key)!;
   };
+
+  const distinctMonths = new Set(
+    salesRecords.map((r) => r.record_date?.slice(0, 7)).filter((v): v is string => Boolean(v && v.length === 7))
+  );
+  const useDailyFallback = distinctMonths.size < 2 && incomeRows.length === 0 && salesRecords.length >= 2;
 
   for (const r of salesRecords) {
     if (!r.record_date || r.record_date.length < 7) continue;
-    const b = ensureMonth(r.record_date.slice(0, 7));
+    const key = useDailyFallback && r.record_date.length >= 10 ? r.record_date.slice(0, 10) : r.record_date.slice(0, 7);
+    const b = ensureBucket(key);
     b.revenue += r.revenue ?? 0;
     if (typeof r.cogs === 'number') {
       b.cogs += r.cogs;
@@ -169,7 +189,7 @@ export function analyzeBusinessPerformance(
     for (const stmt of incomeRows) {
       const ym = String(stmt.period_end ?? stmt.period_start ?? '').slice(0, 7);
       if (!ym) continue;
-      const b = ensureMonth(ym);
+      const b = ensureBucket(ym);
       b.revenue += typeof stmt.revenue === 'number' ? stmt.revenue : 0;
       if (typeof stmt.cogs === 'number') {
         b.cogs += stmt.cogs;
@@ -184,7 +204,7 @@ export function analyzeBusinessPerformance(
   for (const bs of balanceRows) {
     const ym = String(bs.as_of_date ?? '').slice(0, 7);
     if (ym && typeof bs.inventory_value === 'number') {
-      ensureMonth(ym).inventoryValues.push(bs.inventory_value);
+      ensureBucket(ym).inventoryValues.push(bs.inventory_value);
     }
   }
   const invByMonth = new Map<string, number>();
@@ -195,7 +215,7 @@ export function analyzeBusinessPerformance(
     }
   }
   for (const [ym, totalVal] of invByMonth.entries()) {
-    ensureMonth(ym).inventoryValues = [totalVal];
+    ensureBucket(ym).inventoryValues = [totalVal];
   }
 
   const periods = Array.from(monthBuckets.keys()).sort();
@@ -249,7 +269,7 @@ export function analyzeBusinessPerformance(
 
     return {
       period,
-      label: formatMonthLabel(period),
+      label: formatPeriodLabel(period),
       revenue: Number(b.revenue.toFixed(2)),
       revenueMovingAvg: ma !== null ? Number(ma.toFixed(2)) : null,
       grossMarginPct: gm !== null ? Number(gm.toFixed(1)) : null,

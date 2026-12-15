@@ -189,6 +189,12 @@ function normalizeStrictDate(raw: string): string | null {
     return validateUtcYmd(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
   }
 
+  // Month-only period strings such as 2026-01 or 2026/01 -> first day of month
+  const ymMatch = /^(\d{4})[-/](\d{1,2})$/.exec(trimmed);
+  if (ymMatch) {
+    return validateUtcYmd(Number(ymMatch[1]), Number(ymMatch[2]), 1);
+  }
+
   const dmyOrMdy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s.*)?$/.exec(trimmed);
   if (dmyOrMdy) {
     const first = Number(dmyOrMdy[1]);
