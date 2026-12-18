@@ -1,3 +1,5 @@
+import { getLocalizedMetricName } from '@/i18n/metricTranslations';
+import { getPerformanceAlertCopy } from '@/i18n/performanceAlertTranslations';
 import {
   formatCurrency,
   formatDeltaPercent,
@@ -10,6 +12,7 @@ import type {
   DateRangeFilter,
   HistoricalPeriodRow,
   KpiChangeHighlight,
+  LanguageCode,
   MetricResult,
   MonitoringThresholds,
   PerformanceAlert,
@@ -116,8 +119,10 @@ export function analyzeBusinessPerformance(
   dateRange: DateRangeFilter,
   computedMetrics: MetricResult[],
   thresholds: MonitoringThresholds = DEFAULT_MONITORING_THRESHOLDS,
-  currency: CurrencyCode = 'USD'
+  currency: CurrencyCode = 'USD',
+  language: LanguageCode = 'en'
 ): PerformanceMonitoringReport {
+  const alertCopy = getPerformanceAlertCopy(language);
   const salesRecordsRaw = datasets
     .filter((d) => d.datasetType === 'sales_transactions')
     .flatMap((d) => d.records);
@@ -331,29 +336,32 @@ export function analyzeBusinessPerformance(
       (revOutsideIqr && revAbsPct >= 5)
     ) {
       const isDrop = (revPct ?? 0) < 0 || (latestRevZ ?? 0) < 0;
+      const revZText = revZTriggered
+        ? ` (Z = ${isDrop ? '' : '+'}${latestRevZ!.toFixed(2)}σ)`
+        : '';
       alerts.push({
         id: `alert-rev-${latestRow.period}`,
         category: 'revenue',
-        metricName: 'Monthly Revenue',
+        metricName: alertCopy.monthlyRevenueTitle,
         observedValue: formatCurrency(latestRow.revenue, currency),
-        comparisonValue: `${formatCurrency(prevRow.revenue, currency)} (prior)${
-          priorRevWindow !== null ? ` / ${formatCurrency(priorRevWindow, currency)} (MA)` : ''
+        comparisonValue: `${formatCurrency(prevRow.revenue, currency)} (${alertCopy.priorSuffix})${
+          priorRevWindow !== null ? ` / ${formatCurrency(priorRevWindow, currency)} (${alertCopy.maSuffix})` : ''
         }`,
         timePeriod: periodLabel,
-        reason: isDrop
-          ? `Revenue decreased by ${Math.abs(revPct ?? 0).toFixed(1)}% compared to ${prevRow.label}${
-              revZTriggered ? ` (Z = ${latestRevZ!.toFixed(2)}σ)` : ''
-            }.`
-          : `Revenue increased by ${(revPct ?? 0).toFixed(1)}% compared to ${prevRow.label}${
-              revZTriggered ? ` (Z = +${latestRevZ!.toFixed(2)}σ)` : ''
-            }.`,
+        reason: alertCopy.revenueReason(
+          isDrop,
+          Math.abs(revPct ?? 0),
+          revPct ?? 0,
+          prevRow.label,
+          revZText
+        ),
         severity: isDrop ? (revAbsPct >= thresholds.revenueChangePct * 1.5 ? 'critical' : 'warning') : 'positive',
         supportingData: {
           method: [
-            'Period % Change',
-            revZTriggered ? 'Z-Score' : null,
-            revOutsideIqr ? 'IQR Fence' : null,
-            priorRevWindow !== null ? `${thresholds.movingAverageWindow}-Period MA` : null,
+            alertCopy.methodPeriodPct,
+            revZTriggered ? alertCopy.methodZScore : null,
+            revOutsideIqr ? alertCopy.methodIqrFence : null,
+            priorRevWindow !== null ? `${thresholds.movingAverageWindow}-${alertCopy.methodPeriodMaSuffix}` : null,
           ]
             .filter(Boolean)
             .join(' + '),
@@ -364,7 +372,7 @@ export function analyzeBusinessPerformance(
           movingAverage: priorRevWindow !== null ? formatCurrency(priorRevWindow, currency) : null,
           pctChange: revPct !== null ? Number(revPct.toFixed(1)) : null,
           sampleCount: totalPeriods,
-          dataNote: 'Based strictly on recorded period revenues; no external root cause assumed.',
+          dataNote: alertCopy.noteRevenue,
         },
       });
     }
@@ -376,21 +384,24 @@ export function analyzeBusinessPerformance(
         alerts.push({
           id: `alert-margin-${latestRow.period}`,
           category: 'margin',
-          metricName: 'Gross Profit Margin',
+          metricName: alertCopy.grossProfitMarginTitle,
           observedValue: `${latestRow.grossMarginPct.toFixed(1)}%`,
           comparisonValue: `${prevRow.grossMarginPct.toFixed(1)}%`,
           timePeriod: periodLabel,
-          reason: `Gross profit margin declined by ${Math.abs(marginDiffPts).toFixed(1)} percentage points (exceeding ${thresholds.marginDropPts.toFixed(1)} pt threshold).`,
+          reason: alertCopy.marginReason(Math.abs(marginDiffPts), thresholds.marginDropPts),
           severity:
             Math.abs(marginDiffPts) >= thresholds.marginDropPts * 2 ? 'critical' : 'warning',
           supportingData: {
-            method: 'Percentage-Point Delta',
+            method: alertCopy.methodPctDelta,
             zScore: null,
             iqrBounds: null,
             movingAverage: null,
             pctChange: Number(marginDiffPts.toFixed(1)),
             sampleCount: totalPeriods,
-            dataNote: `Latest Revenue ${formatCurrency(latestRow.revenue, currency)}, COGS ${formatCurrency(latestRow.cogs, currency)}.`,
+            dataNote: alertCopy.marginNote(
+              formatCurrency(latestRow.revenue, currency),
+              formatCurrency(latestRow.cogs, currency)
+            ),
           },
         });
       }
@@ -424,36 +435,36 @@ export function analyzeBusinessPerformance(
       (opexZ !== null && opexZ >= thresholds.zScoreThreshold && (opexPct ?? 0) >= 5) ||
       (opexOutlier && (opexPct ?? 0) >= 5)
     ) {
+      const opexZText =
+        opexZ !== null && opexZ >= thresholds.zScoreThreshold
+          ? ` (Z = +${opexZ.toFixed(2)}σ)`
+          : '';
       alerts.push({
         id: `alert-opex-${latestRow.period}`,
         category: 'expense',
-        metricName: 'Operating Expenses',
+        metricName: alertCopy.operatingExpensesTitle,
         observedValue: formatCurrency(latestRow.operatingExpenses, currency),
         comparisonValue: formatCurrency(prevRow.operatingExpenses, currency),
         timePeriod: periodLabel,
-        reason: `Operating expenses jumped by ${(opexPct ?? 0).toFixed(1)}% above ${prevRow.label}${
-          opexZ !== null && opexZ >= thresholds.zScoreThreshold
-            ? ` (Z = +${opexZ.toFixed(2)}σ)`
-            : ''
-        }.`,
+        reason: alertCopy.opexReason(opexPct ?? 0, prevRow.label, opexZText),
         severity:
           (opexPct ?? 0) >= thresholds.expenseSpikePct * 1.8 ? 'critical' : 'warning',
         supportingData: {
           method: [
-            'Period % Change',
-            opexZ !== null && opexZ >= thresholds.zScoreThreshold ? 'Z-Score' : null,
-            opexOutlier ? 'IQR Upper Fence' : null,
+            alertCopy.methodPeriodPct,
+            opexZ !== null && opexZ >= thresholds.zScoreThreshold ? alertCopy.methodZScore : null,
+            opexOutlier ? alertCopy.methodIqrUpperFence : null,
           ]
             .filter(Boolean)
             .join(' + '),
           zScore: opexZ !== null ? Number(opexZ.toFixed(2)) : null,
           iqrBounds: baselineOpexIqr
-            ? `Upper fence: ${formatCurrency(baselineOpexIqr.upperFence, currency)}`
+            ? `${alertCopy.upperFenceLabel} ${formatCurrency(baselineOpexIqr.upperFence, currency)}`
             : null,
           movingAverage: null,
           pctChange: opexPct !== null ? Number(opexPct.toFixed(1)) : null,
           sampleCount: totalPeriods,
-          dataNote: 'Reflects recorded operating_expenses totals only.',
+          dataNote: alertCopy.noteOpex,
         },
       });
     }
@@ -484,14 +495,16 @@ export function analyzeBusinessPerformance(
         alerts.push({
           id: `alert-inv-${latestRow.period}`,
           category: 'inventory',
-          metricName: 'Inventory Value',
+          metricName: alertCopy.inventoryValueTitle,
           observedValue: formatCurrency(latestRow.inventoryValue, currency),
           comparisonValue: formatCurrency(prevRow.inventoryValue, currency),
           timePeriod: periodLabel,
-          reason: `Inventory valuation ${invPct >= 0 ? 'increased' : 'decreased'} by ${Math.abs(invPct).toFixed(1)}% vs ${prevRow.label}.`,
+          reason: alertCopy.inventoryReason(invPct >= 0, Math.abs(invPct), prevRow.label),
           severity: Math.abs(invPct) >= thresholds.inventoryChangePct * 1.5 ? 'critical' : 'warning',
           supportingData: {
-            method: invOutlier ? 'Period % Change + IQR Fence' : 'Period % Change',
+            method: invOutlier
+              ? `${alertCopy.methodPeriodPct} + ${alertCopy.methodIqrFence}`
+              : alertCopy.methodPeriodPct,
             zScore: invZ !== null ? Number(invZ.toFixed(2)) : null,
             iqrBounds: invIqr
               ? `[${formatCurrency(invIqr.lowerFence, currency)}, ${formatCurrency(invIqr.upperFence, currency)}]`
@@ -499,7 +512,7 @@ export function analyzeBusinessPerformance(
             movingAverage: null,
             pctChange: Number(invPct.toFixed(1)),
             sampleCount: validInvValues.length,
-            dataNote: 'Derived from recorded inventory snapshots.',
+            dataNote: alertCopy.noteInventory,
           },
         });
       }
@@ -578,40 +591,43 @@ export function analyzeBusinessPerformance(
         alerts.push({
           id: `alert-prod-decl-${productName}`,
           category: 'product',
-          metricName: `Product Sales: ${productName}`,
+          metricName: `${alertCopy.productSalesPrefix}: ${productName}`,
           observedValue: formatCurrency(p.latestRev, currency),
           comparisonValue: formatCurrency(p.priorRev, currency),
           timePeriod: `${formatMonthLabel(latestPeriod)} vs ${formatMonthLabel(priorPeriod)}`,
-          reason: `Sales for "${productName}" dropped by ${Math.abs(changePct!).toFixed(1)}% vs prior period.`,
+          reason: alertCopy.productDeclineReason(productName, Math.abs(changePct!)),
           severity: 'warning',
           supportingData: {
-            method: 'Product Period-over-Period % Change',
+            method: alertCopy.methodProductChange,
             zScore: null,
             iqrBounds: null,
             movingAverage: null,
             pctChange: Number(changePct!.toFixed(1)),
             sampleCount: periods.length,
-            dataNote: `Category: ${p.category}; Units sold overall: ${p.units}.`,
+            dataNote: alertCopy.productDeclineNote(p.category, p.units),
           },
         });
       } else if (isLowMargin) {
         alerts.push({
           id: `alert-prod-low-${productName}`,
           category: 'product',
-          metricName: `Product Margin: ${productName}`,
+          metricName: `${alertCopy.productMarginPrefix}: ${productName}`,
           observedValue: `${marginPct.toFixed(1)}%`,
-          comparisonValue: `${thresholds.lowProductMarginPct.toFixed(1)}% threshold`,
+          comparisonValue: `${thresholds.lowProductMarginPct.toFixed(1)}% ${alertCopy.thresholdSuffix}`,
           timePeriod: periods.length > 1 ? `${periods[0]} → ${latestPeriod}` : latestPeriod,
-          reason: `Product "${productName}" gross margin (${marginPct.toFixed(1)}%) is below configured floor (${thresholds.lowProductMarginPct}%).`,
+          reason: alertCopy.productLowMarginReason(productName, marginPct, thresholds.lowProductMarginPct),
           severity: 'warning',
           supportingData: {
-            method: 'Product Margin Floor Check',
+            method: alertCopy.methodProductFloor,
             zScore: null,
             iqrBounds: null,
             movingAverage: null,
             pctChange: null,
             sampleCount: p.units,
-            dataNote: `Total Revenue: ${formatCurrency(p.totalRev, currency)}, COGS: ${formatCurrency(p.totalCogs, currency)}.`,
+            dataNote: alertCopy.productLowMarginNote(
+              formatCurrency(p.totalRev, currency),
+              formatCurrency(p.totalCogs, currency)
+            ),
           },
         });
       }
@@ -633,7 +649,7 @@ export function analyzeBusinessPerformance(
     .filter((m) => keyIds.includes(m.id) && m.status === 'computed')
     .map((m) => ({
       metricId: m.id,
-      metricName: m.name,
+      metricName: getLocalizedMetricName(m.id, m.name, language),
       currentFormatted: formatMetricValue(m.value, m.unit, currency),
       previousFormatted:
         m.previousValue !== null
@@ -652,17 +668,17 @@ export function analyzeBusinessPerformance(
         metricName: h.metricName,
         observedValue: h.currentFormatted,
         comparisonValue: h.previousFormatted,
-        timePeriod: 'Current vs Prior Period',
-        reason: `${h.metricName} changed by ${formatDeltaPercent(h.deltaPct)} compared to the previous window.`,
+        timePeriod: alertCopy.currentVsPriorPeriod,
+        reason: alertCopy.kpiReason(h.metricName, formatDeltaPercent(h.deltaPct)),
         severity: h.deltaPct >= 0 ? 'positive' : 'warning',
         supportingData: {
-          method: 'KPI Period-over-Period Delta',
+          method: alertCopy.methodKpiDelta,
           zScore: null,
           iqrBounds: null,
           movingAverage: null,
           pctChange: Number(h.deltaPct.toFixed(1)),
           sampleCount: totalPeriods,
-          dataNote: 'Calculated from active dataset records.',
+          dataNote: alertCopy.noteKpi,
         },
       });
     }

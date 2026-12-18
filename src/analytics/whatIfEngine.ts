@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { safeAverageBalance } from '@/analytics/calculators/helpers';
 import type {
   FinancialInputs,
+  SavedScenario,
   WhatIfAssumptions,
   WhatIfComparisonRow,
 } from '@/types/bi';
@@ -436,4 +437,112 @@ export function runWhatIfSimulationFromInputs(
     projectedBreakEvenUnits: projBreakEven,
     projectedNetProfit: projNetProfit,
   };
+}
+
+/**
+ * Derives realistic data-grounded What-If scenario levers from an uploaded dataset's
+ * baseline margin and cost profile so projections populate automatically on upload.
+ */
+export function deriveRecommendedWhatIfAssumptions(inputs: FinancialInputs): WhatIfAssumptions {
+  const revenue = inputs.revenue;
+  if (revenue === null || revenue <= 0) {
+    return { ...DEFAULT_WHAT_IF_ASSUMPTIONS };
+  }
+
+  const hasCogs = inputs.cogs !== null && inputs.cogs >= 0;
+  const hasOpex = inputs.operatingExpenses !== null && inputs.operatingExpenses > 0;
+  const hasInventory = inputs.closingInventory !== null && inputs.closingInventory > 0;
+  const grossMarginPct = hasCogs ? ((revenue - inputs.cogs!) / revenue) * 100 : null;
+
+  if (grossMarginPct !== null && grossMarginPct < 40) {
+    return {
+      priceChangePct: 5,
+      volumeChangePct: 8,
+      cogsChangePct: hasCogs ? -4 : 0,
+      opexChangePct: hasOpex ? -5 : 0,
+      marketingChangePct: 0,
+      inventoryChangePct: hasInventory ? -5 : 0,
+    };
+  }
+
+  return {
+    priceChangePct: 5,
+    volumeChangePct: 12,
+    cogsChangePct: hasCogs ? -2 : 0,
+    opexChangePct: hasOpex ? -3 : 0,
+    marketingChangePct: hasOpex ? 5 : 0,
+    inventoryChangePct: hasInventory ? 5 : 0,
+  };
+}
+
+/**
+ * Generates three deterministic SavedScenario presets from real uploaded dataset baselines
+ * so Saved Scenarios & Comparison works automatically immediately after Dashboard upload.
+ */
+export function buildAutoWhatIfScenarios(
+  datasetId: string,
+  datasetName: string,
+  inputs: FinancialInputs
+): SavedScenario[] {
+  const recommended = deriveRecommendedWhatIfAssumptions(inputs);
+  const check = runWhatIfSimulationFromInputs(inputs, recommended);
+  if (!check.hasRequiredInputs) return [];
+
+  const hasCogs = inputs.cogs !== null && inputs.cogs >= 0;
+  const hasOpex = inputs.operatingExpenses !== null && inputs.operatingExpenses > 0;
+  const hasInventory = inputs.closingInventory !== null && inputs.closingInventory > 0;
+
+  const presets: Array<{ suffix: string; label: string; assumptions: WhatIfAssumptions }> = [
+    {
+      suffix: 'growth',
+      label: `${datasetName} — Growth Push`,
+      assumptions: recommended,
+    },
+    {
+      suffix: 'efficiency',
+      label: `${datasetName} — Cost Efficiency`,
+      assumptions: {
+        priceChangePct: 2,
+        volumeChangePct: 4,
+        cogsChangePct: hasCogs ? -5 : 0,
+        opexChangePct: hasOpex ? -8 : 0,
+        marketingChangePct: 0,
+        inventoryChangePct: hasInventory ? -8 : 0,
+      },
+    },
+    {
+      suffix: 'balanced',
+      label: `${datasetName} — Balanced Optimization`,
+      assumptions: {
+        priceChangePct: 3,
+        volumeChangePct: 8,
+        cogsChangePct: hasCogs ? -3 : 0,
+        opexChangePct: hasOpex ? -4 : 0,
+        marketingChangePct: hasOpex ? 3 : 0,
+        inventoryChangePct: 0,
+      },
+    },
+  ];
+
+  const createdAt = new Date().toISOString();
+  const out: SavedScenario[] = [];
+  for (const preset of presets) {
+    const sim = runWhatIfSimulationFromInputs(inputs, preset.assumptions);
+    if (!sim.isValid || !sim.hasRequiredInputs) continue;
+    out.push({
+      id: `scen-auto-${datasetId}-${preset.suffix}`,
+      datasetId,
+      name: preset.label,
+      assumptions: { ...preset.assumptions },
+      projectedRevenue: sim.projectedRevenue,
+      projectedGrossProfit: sim.projectedGrossProfit,
+      projectedOperatingProfit: sim.projectedOperatingProfit,
+      projectedEbitda: sim.projectedEbitda,
+      projectedGrossMarginPct: sim.projectedGrossMarginPct,
+      projectedBreakEvenUnits: sim.projectedBreakEvenUnits,
+      projectedNetProfit: sim.projectedNetProfit,
+      createdAt,
+    });
+  }
+  return out;
 }

@@ -341,6 +341,7 @@ describe('Stage 10: Honest Error Handling & Structured Response Parsing', () => 
     expect(screen.getByText('Possible Explanation:')).toBeTruthy();
     expect(screen.getByText('Suggested Action:')).toBeTruthy();
     expect(screen.getByText('Assumptions & Limitations:')).toBeTruthy();
+    expect(screen.queryByText(/Data Limitations:/i)).toBeNull();
 
     fireEvent.click(screen.getByText('Would you like a quarterly breakdown?'));
     expect(onClarify).toHaveBeenCalledWith('Would you like a quarterly breakdown?');

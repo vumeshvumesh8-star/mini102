@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { z } from 'zod';
 import { AuthLayout } from '@/components/layout';
-import { AlertBanner, Button, Input } from '@/components/ui';
+import { AlertBanner, Button } from '@/components/ui';
 import { envConfig } from '@/config/env';
 import { useAuth } from '@/context/useAuth';
 import { useOptionalWorkspace } from '@/context/useWorkspace';
 import { getTranslations } from '@/i18n/translations';
+
+const REMEMBER_EMAIL_KEY = 'clarionbi_remembered_email';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
@@ -26,6 +28,30 @@ function deriveBusinessNameFromEmail(email: string): string {
   return `${titled} Workspace`;
 }
 
+function readRememberedEmail(): { email: string; remember: boolean } {
+  try {
+    const saved = window.localStorage.getItem(REMEMBER_EMAIL_KEY);
+    if (saved && saved.trim().length > 0) {
+      return { email: saved, remember: true };
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+  return { email: '', remember: false };
+}
+
+function persistRememberedEmail(email: string, remember: boolean): void {
+  try {
+    if (remember && email.trim().length > 0) {
+      window.localStorage.setItem(REMEMBER_EMAIL_KEY, email.trim());
+    } else {
+      window.localStorage.removeItem(REMEMBER_EMAIL_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+}
+
 interface LocationState {
   from?: { pathname?: string };
 }
@@ -35,6 +61,7 @@ export function LoginPage() {
   const location = useLocation();
   const { user, signIn, signUp, isSupabaseConfigured, enterLocalPreview } = useAuth();
   const workspace = useOptionalWorkspace();
+  const isDark = (workspace?.workspacePreferences.theme ?? 'dark') === 'dark';
   const t = getTranslations(workspace?.workspacePreferences.language ?? 'en');
 
   const rawFrom = (location.state as LocationState | null)?.from?.pathname;
@@ -43,8 +70,10 @@ export function LoginPage() {
       ? rawFrom
       : '/dashboard';
 
-  const [email, setEmail] = useState('');
+  const initialRemembered = readRememberedEmail();
+  const [email, setEmail] = useState(initialRemembered.email);
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(initialRemembered.remember);
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -68,6 +97,7 @@ export function LoginPage() {
       return;
     }
 
+    persistRememberedEmail(validation.data.email, rememberMe);
     setIsSubmitting(true);
     const result = await signIn(validation.data.email, validation.data.password);
 
@@ -111,22 +141,20 @@ export function LoginPage() {
     navigate(redirectTo, { replace: true });
   }
 
-  return (
-    <AuthLayout title={t.login.title} subtitle={t.login.subtitle}>
-      {/* Mode Switcher: Sign In vs Create Account */}
-      <div className="mb-4 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
-        <span className="rounded-lg bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6] px-3 py-1.5 text-center text-white shadow-xs">
-          {t.login.signIn}
-        </span>
-        <Link
-          to="/register"
-          state={{ email: email.trim(), password }}
-          className="rounded-lg px-3 py-1.5 text-center text-slate-600 transition-colors hover:text-slate-900"
-        >
-          {t.login.registerBusiness}
-        </Link>
-      </div>
+  const inputBaseClass = [
+    'w-full rounded-xl border py-3 pr-10 pl-10 text-sm transition-colors focus:outline-none focus:ring-2',
+    isDark
+      ? 'border-slate-700 bg-slate-900/70 text-slate-100 placeholder:text-slate-400 focus:border-[#7c5cff] focus:ring-[#7c5cff]/25'
+      : 'border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-[#5335d4] focus:ring-[#5335d4]/15',
+  ].join(' ');
 
+  return (
+    <AuthLayout
+      variant="split"
+      title={t.login.welcomeBack}
+      subtitle={t.login.signInAccount}
+      screenReaderContext={t.login.title}
+    >
       {user && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-2.5 text-xs">
           <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
@@ -145,17 +173,8 @@ export function LoginPage() {
         </div>
       )}
 
-      {isSupabaseConfigured && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 px-3 py-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-          <Sparkles className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Enter any email &amp; password — new emails register automatically for cloud sync &amp; live Google Gemini AI.
-          </span>
-        </div>
-      )}
-
       {!isSupabaseConfigured && (
-        <div className="mb-5 space-y-3">
+        <div className="mb-4 space-y-2.5">
           <AlertBanner
             tone="warning"
             title="Supabase credentials not configured"
@@ -227,91 +246,138 @@ export function LoginPage() {
         />
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" noValidate>
-        <Input
-          label={t.login.workEmail}
-          type="email"
-          name="email"
-          autoComplete="email"
-          placeholder="owner@smallbiz.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          error={fieldErrors.email}
-          leftIcon={<Mail className="h-4 w-4" />}
-          required
-        />
-
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+        {/* Email Input */}
         <div>
-          <div className="relative">
-            <Input
-              label={t.login.password}
+          <label htmlFor="login-email" className="sr-only">
+            {t.login.workEmail}
+          </label>
+          <div className="relative flex items-center">
+            <Mail
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400"
+            />
+            <input
+              id="login-email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              placeholder={t.login.emailPlaceholder}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.email)}
+              className={[
+                inputBaseClass,
+                fieldErrors.email ? 'border-red-400 focus:border-red-500 focus:ring-red-200' : '',
+              ].join(' ')}
+              required
+            />
+          </div>
+          {fieldErrors.email && (
+            <p className="mt-1 text-xs font-medium text-red-500">{fieldErrors.email}</p>
+          )}
+        </div>
+
+        {/* Password Input */}
+        <div>
+          <label htmlFor="login-password" className="sr-only">
+            {t.login.password}
+          </label>
+          <div className="relative flex items-center">
+            <Lock
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400"
+            />
+            <input
+              id="login-password"
               type={showPassword ? 'text' : 'password'}
               name="password"
               autoComplete="current-password"
-              placeholder="Enter your password"
+              placeholder={t.login.passwordPlaceholder}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              error={fieldErrors.password}
-              leftIcon={<Lock className="h-4 w-4" />}
+              aria-invalid={Boolean(fieldErrors.password)}
+              className={[
+                inputBaseClass,
+                fieldErrors.password ? 'border-red-400 focus:border-red-500 focus:ring-red-200' : '',
+              ].join(' ')}
               required
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute right-2.5 top-8 cursor-pointer rounded p-1 text-slate-400 hover:text-slate-700"
+              className="absolute right-3 cursor-pointer rounded p-1 text-slate-400 transition-colors hover:text-slate-700"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          <div className="mt-1.5 text-right">
-            <Link
-              to="/forgot-password"
-              className="text-xs font-medium text-[var(--bi-brand-primary)] hover:underline"
-            >
-              {t.login.forgotPassword}
-            </Link>
-          </div>
+          {fieldErrors.password && (
+            <p className="mt-1 text-xs font-medium text-red-500">{fieldErrors.password}</p>
+          )}
         </div>
 
-        <Button
+        {/* Remember Me & Forgot Password Row */}
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-slate-600 select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setRememberMe(checked);
+                persistRememberedEmail(email, checked);
+              }}
+              className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#5335d4] accent-[#5335d4]"
+            />
+            <span>{t.login.rememberMe}</span>
+          </label>
+          <Link
+            to="/forgot-password"
+            className="font-medium text-[#5335d4] hover:underline dark:text-[#9c86ff]"
+          >
+            {t.login.forgotPassword}
+          </Link>
+        </div>
+
+        {/* Primary Sign In CTA Button */}
+        <button
           type="submit"
-          variant="primary"
-          fullWidth
-          isLoading={isSubmitting}
-          disabled={!isSupabaseConfigured}
+          disabled={!isSupabaseConfigured || isSubmitting}
+          className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4b2ed4] to-[#5a3de8] px-4 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(75,46,212,0.28)] transition-all hover:from-[#4125c7] hover:to-[#5033dc] disabled:cursor-not-allowed disabled:opacity-55"
         >
-          {t.login.signIn}
-        </Button>
+          <span>{isSubmitting ? 'Signing In...' : t.login.signIn}</span>
+          <ArrowRight aria-hidden="true" className="h-4 w-4" />
+        </button>
       </form>
 
-      <div className="mt-4 space-y-2 text-center text-sm text-slate-600">
+      {/* Sign Up & Optional Local Preview Footer */}
+      <div className="mt-5 space-y-2 text-center text-sm text-slate-600">
+        <p>
+          {t.login.dontHaveAccount}{' '}
+          <Link
+            to="/register"
+            state={{ email: email.trim(), password }}
+            className="font-semibold text-[#5335d4] hover:underline dark:text-[#9c86ff]"
+          >
+            {t.login.signUpCta}
+          </Link>
+        </p>
+
         {isSupabaseConfigured && envConfig.allowLocalPreview && (
-          <div className="pb-1">
-            <Button
+          <p className="text-xs">
+            <button
               type="button"
-              variant="outline"
-              fullWidth
               onClick={() => {
                 enterLocalPreview();
                 navigate(redirectTo, { replace: true });
               }}
+              className="cursor-pointer font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
             >
               {t.login.previewPrototype}
-            </Button>
-          </div>
+            </button>
+          </p>
         )}
-        <p>
-          {t.login.needAccount}{' '}
-          <Link to="/register" className="font-semibold text-[var(--bi-brand-primary)] hover:underline">
-            {t.login.registerBusiness}
-          </Link>
-        </p>
-        <p className="text-xs text-slate-500">
-          <Link to="/connection-test" className="hover:underline">
-            {t.login.connectionDiagnostics}
-          </Link>
-        </p>
       </div>
     </AuthLayout>
   );

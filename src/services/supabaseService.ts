@@ -761,6 +761,8 @@ export async function deleteScenarioFromDb(
   if (error) throw new Error(error.message);
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function fetchReportsFromDb(
   businessId: string,
   client: SupabaseClient | null = defaultSupabaseClient
@@ -777,7 +779,9 @@ export async function fetchReportsFromDb(
   return ((data ?? []) as DbGeneratedReportRow[]).map((r) => ({
     id: r.id,
     filename: r.report_name,
-    format: r.export_format.toUpperCase() as 'CSV' | 'PDF',
+    format: r.report_name.toLowerCase().endsWith('.xls')
+      ? 'EXCEL'
+      : (r.export_format.toUpperCase() as 'CSV' | 'PDF'),
     datasetName: r.report_scope,
     createdAt: r.created_at,
     rowCount: r.row_count,
@@ -792,14 +796,42 @@ export async function recordReportToDb(
   client: SupabaseClient | null = defaultSupabaseClient
 ): Promise<void> {
   if (!client) return;
+  const safeDatasetId = datasetId && UUID_REGEX.test(datasetId) ? datasetId : null;
+  const dbFormat: 'csv' | 'pdf' = log.format === 'PDF' ? 'pdf' : 'csv';
+
   const { error } = await client.from('generated_reports').insert({
     business_id: businessId,
-    dataset_id: datasetId,
+    dataset_id: safeDatasetId,
     user_id: userId,
     report_name: log.filename,
-    export_format: log.format.toLowerCase() as 'csv' | 'pdf',
+    export_format: dbFormat,
     report_scope: log.datasetName,
     row_count: log.rowCount,
   });
+
+  if (error && safeDatasetId !== null) {
+    // Retry without dataset_id if dataset was only stored locally or deleted remotely
+    const { error: retryErr } = await client.from('generated_reports').insert({
+      business_id: businessId,
+      dataset_id: null,
+      user_id: userId,
+      report_name: log.filename,
+      export_format: dbFormat,
+      report_scope: log.datasetName,
+      row_count: log.rowCount,
+    });
+    if (!retryErr) return;
+    throw new Error(retryErr.message);
+  }
+
+  if (error) throw new Error(error.message);
+}
+
+export async function clearReportsFromDb(
+  businessId: string,
+  client: SupabaseClient | null = defaultSupabaseClient
+): Promise<void> {
+  if (!client) return;
+  const { error } = await client.from('generated_reports').delete().eq('business_id', businessId);
   if (error) throw new Error(error.message);
 }

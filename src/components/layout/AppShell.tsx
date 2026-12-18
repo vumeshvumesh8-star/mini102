@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bot,
-  Building2,
   Calendar,
   CheckCheck,
   ChevronLeft,
@@ -12,25 +11,25 @@ import {
   Database,
   ExternalLink,
   Globe,
-  LogIn,
   LogOut,
   Menu,
-  Palette,
-  Search,
-  Settings,
+  Moon,
+  Pencil,
   Sparkles,
-  UserCircle2,
+  Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import { RightAiPanel } from '@/components/ai/RightAiPanel';
+import { QuickDataSheetUpload } from '@/components/upload/QuickDataSheetUpload';
 import { Button, Input, Modal } from '@/components/ui';
 import { envConfig } from '@/config/env';
 import { ALL_USER_DATASETS_ID } from '@/context/WorkspaceContext';
 import { useAuth } from '@/context/useAuth';
 import { useWorkspace } from '@/context/useWorkspace';
-import { getTranslations, SUPPORTED_LANGUAGES, SUPPORTED_THEMES } from '@/i18n/translations';
+import { getTranslations, SUPPORTED_LANGUAGES } from '@/i18n/translations';
 import { buildWorkspaceReturnPath, openFeaturePopoutWindow } from '@/lib/popout';
-import type { CurrencyCode, DateRangePreset, LanguageCode, ThemeMode } from '@/types/bi';
+import type { CurrencyCode, DateRangePreset, LanguageCode } from '@/types/bi';
 import { APP_NAV_ITEMS } from './navigation';
 
 const SECTIONS: Array<'core' | 'intelligence' | 'system'> = [
@@ -43,25 +42,19 @@ const DATE_PRESET_VALUES: DateRangePreset[] = ['all', '30d', '90d', '6m', 'ytd',
 
 export function AppShell() {
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [customDateModalOpen, setCustomDateModalOpen] = useState(false);
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
 
-  // Quick Global Search (`Ctrl + K`) inside Topbar matching reference
-  const [globalSearch, setGlobalSearch] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
   const notifRef = useRef<HTMLDivElement>(null);
-  const profileRef = useRef<HTMLDivElement>(null);
-  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const projectMenuRef = useRef<HTMLDivElement>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isLocalPreview, exitLocalPreview, signOut } = useAuth();
+  const { user, exitLocalPreview, signOut } = useAuth();
   const {
     businessProfile,
     updateBusinessProfile,
@@ -73,7 +66,10 @@ export function AppShell() {
     setDateRange,
     notifications,
     unreadNotificationCount,
+    markNotificationRead,
     markAllNotificationsRead,
+    clearNotifications,
+    setRequestedGraphPopOut,
     workspacePreferences,
     updateWorkspacePreferences,
     isRightAiOpen: rightAiOpen,
@@ -83,22 +79,9 @@ export function AppShell() {
   } = useWorkspace();
 
   const t = getTranslations(workspacePreferences.language);
-  const currentThemeOption =
-    SUPPORTED_THEMES.find((opt) => opt.id === workspacePreferences.theme) ?? SUPPORTED_THEMES[0];
+  const isDark = workspacePreferences.theme === 'dark';
   const mobileMenuOpen = openMenuPath === location.pathname;
   const isPopoutWindow = new URLSearchParams(location.search).get('popout') === '1';
-  const activeNavItem = APP_NAV_ITEMS.find((item) => item.path === location.pathname);
-
-  const searchResults = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
-    if (!q) return APP_NAV_ITEMS.slice(0, 5);
-    return APP_NAV_ITEMS.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        (t.navItems[item.path] ?? '').toLowerCase().includes(q) ||
-        item.path.toLowerCase().includes(q)
-    );
-  }, [globalSearch, t.navItems]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -106,26 +89,16 @@ export function AppShell() {
       if (notifRef.current && !notifRef.current.contains(target)) {
         setNotificationsOpen(false);
       }
-      if (profileRef.current && !profileRef.current.contains(target)) {
-        setProfileMenuOpen(false);
-      }
-      if (searchWrapRef.current && !searchWrapRef.current.contains(target)) {
-        setSearchFocused(false);
+      if (projectMenuRef.current && !projectMenuRef.current.contains(target)) {
+        setProjectMenuOpen(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-        setSearchFocused(true);
-        return;
-      }
       if (event.key === 'Escape') {
         setOpenMenuPath(null);
+        setProjectMenuOpen(false);
         setNotificationsOpen(false);
-        setProfileMenuOpen(false);
         setMobileAiOpen(false);
-        setSearchFocused(false);
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
@@ -184,7 +157,7 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-4">
           <Link to="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5e4dff] to-[#8b5cf6] text-white shadow-sm">
+            <div className="bi-brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm">
               <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             {!isCollapsedDesktop && (
@@ -247,7 +220,7 @@ export function AppShell() {
                               'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all',
                               isCollapsedDesktop ? 'justify-center px-2' : '',
                               isActive
-                                ? 'bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6] text-white shadow-sm'
+                                ? 'bi-brand-gradient text-white shadow-sm'
                                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                             ].join(' ')
                           }
@@ -335,10 +308,11 @@ export function AppShell() {
       {/* Center + Right All-in-One Frame */}
       <div className="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-hidden">
         {/* Executive Topbar Matching Reference */}
-        <header className="shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+        <header className="relative z-30 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
           <div className="flex min-h-16 flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-5">
-            {/* Left: Mobile toggle + Business Pill + Dataset + Search Bar */}
+            {/* Left: Clickable Project Menu + Upload Data Sheet + Active Dataset Selector Pill */}
             <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              {/* Mobile slide-over trigger */}
               <button
                 type="button"
                 onClick={() => setOpenMenuPath(location.pathname)}
@@ -348,17 +322,132 @@ export function AppShell() {
                 <Menu className="h-5 w-5" />
               </button>
 
-              {/* Business & Dataset Selector Pill */}
+              {/* Clickable Dashboard / Project Menu (All Features Inside Our Project) */}
+              <div className="relative" ref={projectMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setProjectMenuOpen((prev) => !prev)}
+                  aria-expanded={projectMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label={t.common.menu}
+                  className={[
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                    projectMenuOpen
+                      ? 'border-[var(--bi-brand-primary)] bg-[var(--bi-brand-primary)] text-white shadow-xs'
+                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100',
+                  ].join(' ')}
+                >
+                  <Menu className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.common.menu}</span>
+                </button>
+
+                {projectMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={t.common.projectMenuTitle}
+                    className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
+                  >
+                    <div className="mb-2 flex items-center justify-between border-b border-slate-200 pb-2">
+                      <p className="text-xs font-bold text-slate-900">{t.common.projectMenuTitle}</p>
+                      <button
+                        type="button"
+                        onClick={() => setProjectMenuOpen(false)}
+                        aria-label="Close project menu"
+                        className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-0.5">
+                      {SECTIONS.map((section) => {
+                        const items = APP_NAV_ITEMS.filter((item) => item.section === section);
+                        return (
+                          <div key={`menu-${section}`}>
+                            <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              {t.navSections[section]}
+                            </p>
+                            <div className="space-y-0.5">
+                              {items.map((item) => {
+                                const Icon = item.icon;
+                                const itemLabel = t.navItems[item.path] ?? item.label;
+                                return (
+                                  <div
+                                    key={`menu-item-${item.path}`}
+                                    className="flex items-center gap-1 rounded-xl hover:bg-slate-100"
+                                  >
+                                    <NavLink
+                                      to={item.path}
+                                      role="menuitem"
+                                      onClick={() => setProjectMenuOpen(false)}
+                                      className={({ isActive }) =>
+                                        [
+                                          'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors',
+                                          isActive
+                                            ? 'bi-brand-gradient text-white shadow-xs'
+                                            : 'text-slate-700 hover:text-slate-900',
+                                        ].join(' ')
+                                      }
+                                    >
+                                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                      <span className="truncate">{itemLabel}</span>
+                                    </NavLink>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setProjectMenuOpen(false);
+                                        handlePopOutWindow(item.path);
+                                      }}
+                                      aria-label={`Menu pop out ${itemLabel}`}
+                                      title={`${t.common.popOut}: ${itemLabel}`}
+                                      className="mr-1 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-[var(--bi-brand-primary)]"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="space-y-1 border-t border-slate-200 pt-2">
+                        <NavLink
+                          to="/data-upload"
+                          role="menuitem"
+                          onClick={() => setProjectMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Pencil className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                          <span>{t.common.editDataSheet}</span>
+                        </NavLink>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProjectMenuOpen(false);
+                            setRightAiOpen(true);
+                          }}
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Bot className="h-4 w-4 shrink-0 text-[var(--bi-brand-primary)]" aria-hidden="true" />
+                          <span>{t.common.aiAssistant}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Top-Bar Quick Upload Data Sheet */}
+              <QuickDataSheetUpload variant="button" buttonLabel={t.emptyState.uploadCsv} />
+
+              {/* Dataset Selector Pill (Email workspace & global search removed) */}
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
-                <Building2
+                <Database
                   className="h-3.5 w-3.5 shrink-0 text-[var(--bi-brand-primary)]"
                   aria-hidden="true"
                 />
-                <span className="hidden text-xs font-semibold text-slate-900 sm:inline">
-                  {businessProfile.businessName}
-                </span>
-                <span className="hidden text-slate-400 sm:inline">•</span>
-                <Database className="h-3.5 w-3.5 shrink-0 text-slate-500 sm:hidden" aria-hidden="true" />
                 <label htmlFor="topbar-dataset-select" className="sr-only">
                   Current dataset selector
                 </label>
@@ -370,7 +459,7 @@ export function AppShell() {
                       : activeDataset?.id ?? ''
                   }
                   onChange={(e) => selectDataset(e.target.value)}
-                  className="max-w-[130px] cursor-pointer bg-transparent text-xs font-medium text-slate-700 focus:outline-none sm:max-w-[160px]"
+                  className="max-w-[160px] cursor-pointer bg-transparent text-xs font-medium text-slate-700 focus:outline-none sm:max-w-[210px]"
                 >
                   {userDatasets.length === 0 && (
                     <option value="">No Dataset</option>
@@ -386,53 +475,6 @@ export function AppShell() {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              {/* Global Quick Search (Ctrl + K) */}
-              <div className="relative hidden flex-1 md:block md:max-w-xs lg:max-w-sm" ref={searchWrapRef}>
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={globalSearch}
-                  onFocus={() => setSearchFocused(true)}
-                  onChange={(e) => {
-                    setGlobalSearch(e.target.value);
-                    setSearchFocused(true);
-                  }}
-                  placeholder={t.common.searchPlaceholder}
-                  aria-label="Quick navigation search"
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400"
-                />
-                {searchFocused && (
-                  <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-                    {searchResults.length === 0 ? (
-                      <p className="px-3 py-2 text-xs text-slate-500">No matching modules.</p>
-                    ) : (
-                      searchResults.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.path}
-                            type="button"
-                            onClick={() => {
-                              navigate(item.path);
-                              setGlobalSearch('');
-                              setSearchFocused(false);
-                            }}
-                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            <Icon className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
-                            <span>{t.navItems[item.path] ?? item.label}</span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -477,12 +519,10 @@ export function AppShell() {
                 >
                   <option value="INR">₹ INR (Rupees)</option>
                   <option value="USD">$ USD (Dollars)</option>
-                  <option value="EUR">€ EUR</option>
-                  <option value="GBP">£ GBP</option>
                 </select>
               </div>
 
-              {/* 7-Language Selector (English, Hindi, Kannada, Tamil, Telugu, Spanish, French) */}
+              {/* 6-Language Selector (English, Hindi, Kannada, Telugu, Tamil, Marathi) */}
               <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
                 <Globe className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                 <label htmlFor="topbar-language-select" className="sr-only">
@@ -504,36 +544,26 @@ export function AppShell() {
                 </select>
               </div>
 
-              {/* 5-Theme Selector (Midnight Indigo, Light Slate, Midnight Ocean, Forest Emerald, Royal Sunset) */}
-              <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
-                <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--bi-brand-primary)]" aria-hidden="true" />
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-300"
-                  style={{ backgroundColor: currentThemeOption.swatch }}
-                  aria-hidden="true"
-                />
-                <label htmlFor="topbar-theme-select" className="sr-only">
-                  {t.common.themeLabel}
-                </label>
-                <select
-                  id="topbar-theme-select"
-                  aria-label={t.common.themeLabel}
-                  value={workspacePreferences.theme}
-                  onChange={(e) =>
-                    updateWorkspacePreferences({ theme: e.target.value as ThemeMode })
-                  }
-                  className="cursor-pointer bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-                >
-                  {SUPPORTED_THEMES.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {t.themes[opt.id]}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Quick Light / Dark Mode Switch (Only Two Background Modes) */}
+              <button
+                type="button"
+                onClick={() => updateWorkspacePreferences({ theme: isDark ? 'light' : 'dark' })}
+                aria-label={isDark ? t.common.lightMode : t.common.darkMode}
+                title={isDark ? `Switch to ${t.common.lightMode}` : `Switch to ${t.common.darkMode}`}
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100"
+              >
+                {isDark ? (
+                  <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">
+                  {isDark ? t.common.lightMode : t.common.darkMode}
+                </span>
+              </button>
 
-              {/* Pop-Out Window / Return to Full Workspace Button */}
-              {isPopoutWindow ? (
+              {/* Return to Full Workspace Button when in ?popout=1 mode */}
+              {isPopoutWindow && (
                 <button
                   type="button"
                   onClick={() => navigate(buildWorkspaceReturnPath(location.pathname, location.search))}
@@ -541,21 +571,6 @@ export function AppShell() {
                 >
                   <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Full Workspace</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handlePopOutWindow()}
-                  aria-label={t.common.popOut}
-                  title={
-                    activeNavItem
-                      ? `${t.common.popOut}: ${t.navItems[activeNavItem.path] ?? activeNavItem.label}`
-                      : t.common.popOut
-                  }
-                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden xl:inline">{t.common.popOut}</span>
                 </button>
               )}
 
@@ -581,14 +596,11 @@ export function AppShell() {
                 <span className="hidden xl:inline">{t.common.openAiPanel}</span>
               </button>
 
-              {/* Notification area */}
+              {/* Notification area (Graph & Performance Alerts + Click-to-Open) */}
               <div className="relative" ref={notifRef}>
                 <button
                   type="button"
-                  onClick={() => {
-                    setNotificationsOpen((prev) => !prev);
-                    setProfileMenuOpen(false);
-                  }}
+                  onClick={() => setNotificationsOpen((prev) => !prev)}
                   aria-label="Toggle notifications"
                   aria-expanded={notificationsOpen}
                   className="relative cursor-pointer rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
@@ -602,115 +614,84 @@ export function AppShell() {
                 </button>
 
                 {notificationsOpen && (
-                  <div className="absolute right-0 z-40 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+                  <div className="absolute right-0 z-40 mt-2 w-88 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
                     <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
                       <span className="text-xs font-semibold text-slate-900">
                         {t.common.notifications} ({unreadNotificationCount})
                       </span>
-                      <button
-                        type="button"
-                        onClick={markAllNotificationsRead}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--bi-brand-primary)] hover:underline"
-                      >
-                        <CheckCheck className="h-3.5 w-3.5" />
-                        {t.common.markAllRead}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--bi-brand-primary)] hover:underline"
+                        >
+                          <CheckCheck className="h-3.5 w-3.5" />
+                          {t.common.markAllRead}
+                        </button>
+                        {notifications.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={clearNotifications}
+                            aria-label="Clear all notifications"
+                            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-red-500"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Clear
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="max-h-64 space-y-2 overflow-y-auto">
+                    <div className="max-h-72 space-y-2 overflow-y-auto">
                       {notifications.length === 0 ? (
                         <p className="py-4 text-center text-xs text-slate-500">
                           {t.common.noNotifications}
                         </p>
                       ) : (
-                        notifications.slice(0, 8).map((n) => (
-                          <div
+                        notifications.slice(0, 10).map((n) => (
+                          <button
                             key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markNotificationRead(n.id);
+                              if (n.graphId) {
+                                setRequestedGraphPopOut(n.graphId);
+                              }
+                              if (n.actionPath) {
+                                navigate(n.actionPath);
+                              }
+                              setNotificationsOpen(false);
+                            }}
                             className={[
-                              'rounded-lg border p-2.5 text-xs',
+                              'w-full cursor-pointer rounded-lg border p-2.5 text-left text-xs transition-colors hover:border-[var(--bi-brand-primary)]',
                               n.read
                                 ? 'border-slate-100 bg-white text-slate-600'
                                 : 'border-indigo-500/30 bg-indigo-500/10 text-slate-800',
                             ].join(' ')}
                           >
-                            <p className="font-semibold text-slate-900">{n.title}</p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-semibold text-slate-900">{n.title}</p>
+                              <span
+                                className={[
+                                  'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                                  n.tone === 'warning'
+                                    ? 'bg-amber-500/15 text-amber-600'
+                                    : n.tone === 'success'
+                                      ? 'bg-emerald-500/15 text-emerald-600'
+                                      : 'bg-indigo-500/15 text-[var(--bi-brand-primary)]',
+                                ].join(' ')}
+                              >
+                                {n.tone === 'warning'
+                                  ? 'Warning Alert'
+                                  : n.tone === 'success'
+                                    ? 'Healthy Alert'
+                                    : 'Alert'}
+                              </span>
+                            </div>
                             <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
                               {n.description}
                             </p>
-                          </div>
+                          </button>
                         ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* User profile dropdown */}
-              <div className="relative" ref={profileRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen((prev) => !prev);
-                    setNotificationsOpen(false);
-                  }}
-                  aria-label="User profile menu"
-                  aria-expanded={profileMenuOpen}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
-                >
-                  <UserCircle2 className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  <span className="hidden max-w-[90px] truncate md:inline">
-                    {user ? user.email : isLocalPreview ? 'Preview' : 'Guest'}
-                  </span>
-                </button>
-
-                {profileMenuOpen && (
-                  <div className="absolute right-0 z-40 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
-                    <div className="border-b border-slate-100 px-3 py-2">
-                      <p className="text-xs font-semibold text-slate-900">
-                        {user
-                          ? user.email
-                          : isLocalPreview
-                            ? 'Offline Prototype Preview'
-                            : 'Not Signed In'}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {envConfig.isSupabaseConfigured
-                          ? 'Supabase Auth Enabled'
-                          : 'Local Preview (Supabase Env Unset)'}
-                      </p>
-                    </div>
-                    <div className="mt-1 space-y-1">
-                      <Link
-                        to="/settings"
-                        onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        <Settings className="h-3.5 w-3.5" />
-                        Workspace Settings
-                      </Link>
-                      {user ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                            void handleSidebarLogout();
-                          }}
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-500 hover:bg-red-500/10"
-                        >
-                          <LogOut className="h-3.5 w-3.5" />
-                          {t.common.logout}
-                        </button>
-                      ) : (
-                        <Link
-                          to="/login"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                            exitLocalPreview();
-                          }}
-                          className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[var(--bi-brand-primary)] hover:bg-indigo-500/10"
-                        >
-                          <LogIn className="h-3.5 w-3.5" />
-                          {isLocalPreview ? 'Exit Preview / Sign In' : 'Sign In / Register'}
-                        </Link>
                       )}
                     </div>
                   </div>
@@ -721,14 +702,14 @@ export function AppShell() {
 
         </header>
 
-        {/* Unified Frame Body: Scrollable Center Workspace + Right-Side Docked AI Assistant */}
+        {/* All-in-One Non-Scrolling Frame Body + Right-Side Docked AI Assistant */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <main
             id="main-content"
             tabIndex={-1}
-            className="min-w-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-5 lg:p-6"
+            className="min-w-0 flex-1 overflow-y-auto p-3 focus:outline-none sm:p-4 lg:flex lg:flex-col lg:overflow-hidden"
           >
-            <div className="mx-auto w-full max-w-6xl">
+            <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col lg:min-h-0 lg:overflow-hidden">
               <Outlet />
             </div>
           </main>

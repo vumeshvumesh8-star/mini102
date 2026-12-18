@@ -9,9 +9,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Pencil, RotateCcw, Save, Trash2 } from 'lucide-react';
 import {
-  DEFAULT_WHAT_IF_ASSUMPTIONS,
+  deriveRecommendedWhatIfAssumptions,
   runWhatIfSimulationFromInputs,
 } from '@/analytics/whatIfEngine';
 import { EmptyDatasetState } from '@/components/dashboard/EmptyDatasetState';
@@ -19,7 +18,6 @@ import { PageHeader } from '@/components/layout';
 import {
   AlertBanner,
   Badge,
-  Button,
   Card,
   CardContent,
   CardDescription,
@@ -27,18 +25,14 @@ import {
   CardTitle,
   DataTable,
   FeaturePopOutModal,
-  Input,
-  Modal,
-  PopOutButton,
+  FrameTabs,
   type TableColumn,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
-import {
-  exportScenarioComparisonCsv,
-  exportScenarioComparisonPdf,
-} from '@/lib/export/reportExport';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
+import { getChartSeriesLabels } from '@/i18n/metricTranslations';
 import { formatCurrency, formatDeltaPercent, formatMetricValue } from '@/lib/formatters';
-import type { SavedScenario, WhatIfAssumptions, WhatIfComparisonRow } from '@/types/bi';
+import type { WhatIfAssumptions, WhatIfComparisonRow } from '@/types/bi';
 
 const LEVERS: Array<{
   key: keyof WhatIfAssumptions;
@@ -93,27 +87,22 @@ const LEVERS: Array<{
 
 export function WhatIfPage() {
   const {
-    activeDataset,
     activeAnalysisDatasets,
     financialInputs,
     businessProfile,
-    savedScenarios,
-    saveScenario,
-    renameScenario,
-    deleteScenario,
-    recordExportLog,
+    workspacePreferences,
   } = useWorkspace();
+  const ft = getFeatureTranslations(workspacePreferences.language).whatIf;
+  const charts = getChartSeriesLabels(workspacePreferences.language);
 
-  const [assumptions, setAssumptions] = useState<WhatIfAssumptions>(
-    DEFAULT_WHAT_IF_ASSUMPTIONS
+  const [customAssumptions, setCustomAssumptions] = useState<WhatIfAssumptions | null>(null);
+  const recommendedAssumptions = useMemo(
+    () => deriveRecommendedWhatIfAssumptions(financialInputs),
+    [financialInputs]
   );
-  const [scenarioName, setScenarioName] = useState('');
-  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
-  const [renameTarget, setRenameTarget] = useState<SavedScenario | null>(null);
-  const [renameValue, setRenameValue] = useState('');
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<SavedScenario | null>(null);
-  const [popOutSection, setPopOutSection] = useState<'chart' | 'breakdown' | 'scenarios' | null>(null);
+  const assumptions = customAssumptions ?? recommendedAssumptions;
+  const [activeTab, setActiveTab] = useState<'simulation' | 'breakdown'>('simulation');
+  const [popOutSection, setPopOutSection] = useState<'comparison' | 'breakdown' | null>(null);
 
   const currency = businessProfile.currency;
 
@@ -137,102 +126,9 @@ export function WhatIfPage() {
     [simulation.rows]
   );
 
-  const scenariosToCompare = useMemo(() => {
-    if (selectedCompareIds.length > 0) {
-      return savedScenarios.filter((s) => selectedCompareIds.includes(s.id));
-    }
-    return savedScenarios.slice(0, 3);
-  }, [savedScenarios, selectedCompareIds]);
-
-  const multiScenarioChartData = useMemo(() => {
-    if (scenariosToCompare.length === 0) return [];
-    const baseRevenue = financialInputs.revenue ?? 0;
-    const baseGp =
-      financialInputs.revenue !== null && financialInputs.cogs !== null
-        ? financialInputs.revenue - financialInputs.cogs
-        : 0;
-    const baseEbit =
-      financialInputs.operatingExpenses !== null ? baseGp - financialInputs.operatingExpenses : 0;
-
-    return [
-      {
-        name: 'Baseline (Actual)',
-        Revenue: Number(baseRevenue.toFixed(2)),
-        GrossProfit: Number(baseGp.toFixed(2)),
-        OperatingProfit: Number(baseEbit.toFixed(2)),
-      },
-      ...scenariosToCompare.map((s) => ({
-        name: s.name,
-        Revenue: Number((s.projectedRevenue ?? 0).toFixed(2)),
-        GrossProfit: Number((s.projectedGrossProfit ?? 0).toFixed(2)),
-        OperatingProfit: Number((s.projectedOperatingProfit ?? 0).toFixed(2)),
-      })),
-    ];
-  }, [scenariosToCompare, financialInputs]);
-
   function updateLever(key: keyof WhatIfAssumptions, rawValue: string) {
     const num = rawValue === '' ? 0 : Number(rawValue);
-    setAssumptions((prev) => ({ ...prev, [key]: num }));
-  }
-
-  function handleSaveScenario() {
-    if (!activeDataset || !scenarioName.trim() || !simulation.isValid) return;
-    saveScenario({
-      name: scenarioName.trim(),
-      datasetId: activeDataset.id,
-      assumptions: { ...assumptions },
-      projectedRevenue: simulation.projectedRevenue,
-      projectedGrossProfit: simulation.projectedGrossProfit,
-      projectedOperatingProfit: simulation.projectedOperatingProfit,
-      projectedEbitda: simulation.projectedEbitda,
-      projectedGrossMarginPct: simulation.projectedGrossMarginPct,
-      projectedBreakEvenUnits: simulation.projectedBreakEvenUnits,
-      projectedNetProfit: simulation.projectedNetProfit,
-    });
-    setScenarioName('');
-  }
-
-  async function handleConfirmRename() {
-    if (!renameTarget) return;
-    const res = await renameScenario(renameTarget.id, renameValue);
-    if (!res.ok) {
-      setRenameError(res.error ?? 'Rename failed.');
-      return;
-    }
-    setRenameTarget(null);
-    setRenameError(null);
-  }
-
-  function toggleCompare(id: string) {
-    setSelectedCompareIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  }
-
-  function handleExportCsv() {
-    if (scenariosToCompare.length === 0) return;
-    const filename = exportScenarioComparisonCsv(scenariosToCompare, currency);
-    recordExportLog({
-      filename,
-      format: 'CSV',
-      datasetName: `${activeDataset?.name ?? 'Workspace'} (What-If Scenarios)`,
-      rowCount: scenariosToCompare.length,
-    });
-  }
-
-  function handleExportPdf() {
-    if (scenariosToCompare.length === 0) return;
-    const filename = exportScenarioComparisonPdf(
-      scenariosToCompare,
-      businessProfile.businessName,
-      currency
-    );
-    recordExportLog({
-      filename,
-      format: 'PDF',
-      datasetName: `${activeDataset?.name ?? 'Workspace'} (What-If Scenarios)`,
-      rowCount: scenariosToCompare.length,
-    });
+    setCustomAssumptions((prev) => ({ ...(prev ?? recommendedAssumptions), [key]: num }));
   }
 
   const comparisonColumns: TableColumn<WhatIfComparisonRow>[] = [
@@ -284,115 +180,24 @@ export function WhatIfPage() {
     },
   ];
 
-  const scenarioColumns: TableColumn<SavedScenario>[] = [
-    {
-      key: 'compare',
-      header: 'Compare',
-      render: (s) => (
-        <input
-          type="checkbox"
-          aria-label={`Select ${s.name} for comparison`}
-          checked={selectedCompareIds.includes(s.id)}
-          onChange={() => toggleCompare(s.id)}
-          className="h-4 w-4 cursor-pointer accent-[var(--bi-brand-primary)]"
-        />
-      ),
-    },
-    {
-      key: 'name',
-      header: 'Scenario Name',
-      sortValue: (s) => s.name,
-      render: (s) => (
-        <div>
-          <p className="font-semibold text-slate-900">{s.name}</p>
-          <p className="font-mono text-[11px] text-slate-500">
-            P:{s.assumptions.priceChangePct}% V:{s.assumptions.volumeChangePct}% C:{s.assumptions.cogsChangePct}% O:{s.assumptions.opexChangePct}% M:{s.assumptions.marketingChangePct}% I:{s.assumptions.inventoryChangePct}%
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'rev',
-      header: 'Hyp. Revenue',
-      align: 'right',
-      sortValue: (s) => s.projectedRevenue ?? 0,
-      render: (s) =>
-        s.projectedRevenue !== null ? formatCurrency(s.projectedRevenue, currency) : 'N/A',
-    },
-    {
-      key: 'ebit',
-      header: 'Hyp. EBIT',
-      align: 'right',
-      sortValue: (s) => s.projectedOperatingProfit ?? -999999,
-      render: (s) =>
-        s.projectedOperatingProfit !== null
-          ? formatCurrency(s.projectedOperatingProfit, currency)
-          : 'N/A',
-    },
-    {
-      key: 'margin',
-      header: 'Hyp. Margin',
-      align: 'right',
-      render: (s) => formatMetricValue(s.projectedGrossMarginPct, 'percent', currency),
-    },
-    {
-      key: 'actions',
-      header: 'Actions',
-      align: 'right',
-      render: (s) => (
-        <div className="flex justify-end gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setAssumptions({ ...s.assumptions })}
-          >
-            Load
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Rename ${s.name}`}
-            onClick={() => {
-              setRenameTarget(s);
-              setRenameValue(s.name);
-              setRenameError(null);
-            }}
-          >
-            <Pencil className="h-4 w-4 text-slate-600" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Delete scenario ${s.name}`}
-            onClick={() => setDeleteTarget(s)}
-          >
-            <Trash2 className="h-4 w-4 text-red-600" />
-          </Button>
-        </div>
-      ),
-    },
-  ];
-
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="What-If Analysis"
-        description="Interactive scenario simulator testing pricing, volume, cost, expense, and inventory adjustments without modifying original data."
-        badge={<Badge tone="warning">Hypothetical Simulator — Not Guaranteed</Badge>}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<RotateCcw className="h-4 w-4" />}
-            onClick={() => setAssumptions(DEFAULT_WHAT_IF_ASSUMPTIONS)}
-          >
-            Reset Assumptions
-          </Button>
-        }
-      />
+    <div
+      data-testid="whatif-no-scroll-shell"
+      className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:overflow-hidden"
+    >
+      <div className="shrink-0">
+        <PageHeader
+          compact
+          title={ft.title}
+          description=""
+          hidePopOut
+        />
+      </div>
 
       {activeAnalysisDatasets.length === 0 ? (
-        <EmptyDatasetState />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyDatasetState />
+        </div>
       ) : !simulation.hasRequiredInputs ? (
         <AlertBanner
           tone="warning"
@@ -400,103 +205,84 @@ export function WhatIfPage() {
           description={simulation.missingReason}
         />
       ) : (
-        <>
-          <AlertBanner
-            tone="info"
-            title="Hypothetical Simulation Notice"
-            description={simulation.disclaimer}
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 lg:overflow-hidden">
+          <FrameTabs
+            ariaLabel="What-If analysis categories"
+            activeTab={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { id: 'simulation', label: ft.comparisonTitle },
+              { id: 'breakdown', label: ft.breakdownTitle },
+            ]}
           />
 
-          <div className="grid gap-6 lg:grid-cols-5">
-            {/* 6 Scenario Levers */}
-            <Card className="lg:col-span-2">
-              <CardHeader>
-                <div>
-                  <CardTitle>Scenario Assumptions</CardTitle>
-                  <CardDescription>
-                    Use sliders or type exact percentages; all inputs are validated
-                  </CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {LEVERS.map((lever) => {
-                  const val = assumptions[lever.key];
-                  const err = simulation.validationErrors[lever.key];
-                  return (
-                    <div key={lever.key} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <label htmlFor={`num-${lever.key}`} className="font-medium text-slate-700">
-                          {lever.label}
-                        </label>
-                        <input
-                          id={`num-${lever.key}`}
-                          type="number"
-                          value={Number.isNaN(val) ? '' : val}
-                          onChange={(e) => updateLever(lever.key, e.target.value)}
-                          className="h-7 w-20 rounded border border-slate-300 px-2 text-right font-mono text-xs font-semibold text-slate-900"
-                        />
-                      </div>
-                      <input
-                        aria-label={lever.label}
-                        type="range"
-                        min={lever.min}
-                        max={lever.max}
-                        step={1}
-                        value={Number.isFinite(val) ? Math.min(lever.max, Math.max(lever.min, val)) : 0}
-                        onChange={(e) => updateLever(lever.key, e.target.value)}
-                        className="w-full cursor-pointer accent-[var(--bi-brand-primary)]"
-                      />
-                      {err ? (
-                        <p className="text-[11px] font-medium text-red-600" role="alert">
-                          {err}
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-slate-500">{lever.helper}</p>
-                      )}
-                    </div>
-                  );
-                })}
-
-                <div className="border-t border-slate-100 pt-4">
-                  <div className="flex gap-2">
-                    <div className="flex-1">
-                      <Input
-                        aria-label="Scenario Name"
-                        placeholder="Name this hypothetical scenario..."
-                        value={scenarioName}
-                        onChange={(e) => setScenarioName(e.target.value)}
-                      />
-                    </div>
-                    <Button
-                      variant="primary"
-                      leftIcon={<Save className="h-4 w-4" />}
-                      disabled={!scenarioName.trim() || !simulation.isValid}
-                      onClick={handleSaveScenario}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Baseline vs Hypothetical Chart & Table */}
-            <div className="space-y-6 lg:col-span-3">
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Baseline vs. Hypothetical Comparison</CardTitle>
-                    <CardDescription>
-                      Visualizes revenue, cost, profit, and inventory impact
-                    </CardDescription>
-                  </div>
-                  <PopOutButton
-                    iconOnly
-                    onClick={() => setPopOutSection('chart')}
-                    ariaLabel="Pop out Baseline vs Hypothetical Chart"
-                  />
+          {activeTab === 'simulation' && (
+            <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-5 lg:overflow-hidden">
+              <Card padding="sm" className="flex min-h-0 flex-col justify-between lg:col-span-2">
+                <CardHeader className="mb-2 shrink-0">
+                  <CardTitle className="text-sm">{ft.assumptionsTitle}</CardTitle>
                 </CardHeader>
-                <CardContent className="h-72">
+                <CardContent className="space-y-2.5">
+                  {LEVERS.map((lever) => {
+                    const val = assumptions[lever.key];
+                    const err = simulation.validationErrors[lever.key];
+                    return (
+                      <div key={lever.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <label htmlFor={`num-${lever.key}`} className="font-medium text-slate-700">
+                            {lever.label}
+                          </label>
+                          <input
+                            id={`num-${lever.key}`}
+                            type="number"
+                            value={Number.isNaN(val) ? '' : val}
+                            onChange={(e) => updateLever(lever.key, e.target.value)}
+                            className="h-6 w-16 rounded border border-slate-300 px-1.5 text-right font-mono text-xs font-semibold text-slate-900"
+                          />
+                        </div>
+                        <input
+                          aria-label={lever.label}
+                          type="range"
+                          min={lever.min}
+                          max={lever.max}
+                          step={1}
+                          value={Number.isFinite(val) ? Math.min(lever.max, Math.max(lever.min, val)) : 0}
+                          onChange={(e) => updateLever(lever.key, e.target.value)}
+                          className="w-full cursor-pointer accent-[var(--bi-brand-primary)]"
+                        />
+                        {err && (
+                          <p className="text-[11px] font-medium text-red-600" role="alert">
+                            {err}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+
+              <Card padding="sm" className="flex min-h-0 flex-col lg:col-span-3">
+                <CardHeader className="mb-2 shrink-0">
+                  <div>
+                    <CardTitle className="text-sm">{ft.comparisonTitle}</CardTitle>
+                    <CardDescription className="text-xs">{ft.comparisonDesc}</CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (simulation.isValid) setPopOutSection('comparison');
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && simulation.isValid) {
+                      e.preventDefault();
+                      setPopOutSection('comparison');
+                    }
+                  }}
+                  aria-label={`Open full-size ${ft.comparisonTitle}`}
+                  className="min-h-[240px] flex-1 cursor-pointer rounded-xl transition-all hover:ring-2 hover:ring-[var(--bi-brand-primary)]/30"
+                >
                   {!simulation.isValid ? (
                     <div className="flex h-full items-center justify-center text-sm text-red-600">
                       Fix invalid scenario input values on the left to view projections.
@@ -516,191 +302,56 @@ export function WhatIfPage() {
                           }
                         />
                         <Legend wrapperStyle={{ fontSize: '12px' }} />
-                        <Bar dataKey="Baseline" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Hypothetical" fill="#254de4" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="Baseline" name={charts.baseline} fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="Hypothetical" name={charts.hypothetical} fill="#254de4" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   )}
                 </CardContent>
               </Card>
-
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Transparent Formula &amp; Metric Breakdown</CardTitle>
-                    <CardDescription>
-                      Metrics without required baseline inputs display N/A cleanly
-                    </CardDescription>
-                  </div>
-                  <PopOutButton
-                    iconOnly
-                    onClick={() => setPopOutSection('breakdown')}
-                    ariaLabel="Pop out Formula & Metric Breakdown"
-                  />
-                </CardHeader>
-                <CardContent>
-                  <DataTable
-                    columns={comparisonColumns}
-                    data={simulation.rows}
-                    rowKey={(r) => r.id}
-                  />
-                </CardContent>
-              </Card>
             </div>
-          </div>
+          )}
 
-          {/* Saved Scenarios & Multi-Scenario Export/Compare */}
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Saved Scenarios &amp; Multi-Scenario Comparison ({savedScenarios.length})</CardTitle>
-                <CardDescription>
-                  Save, rename, delete, select multiple scenarios to compare, and export CSV or PDF
-                </CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {scenariosToCompare.length > 0 && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={<Download className="h-3.5 w-3.5" />}
-                      onClick={handleExportCsv}
-                    >
-                      Export CSV
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Download className="h-3.5 w-3.5" />}
-                      onClick={handleExportPdf}
-                    >
-                      Export PDF
-                    </Button>
-                  </>
-                )}
-                <PopOutButton
-                  iconOnly
-                  onClick={() => setPopOutSection('scenarios')}
-                  ariaLabel="Pop out Saved Scenarios Comparison"
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <DataTable
-                columns={scenarioColumns}
-                data={savedScenarios}
-                rowKey={(s) => s.id}
-                emptyTitle="No scenarios saved yet"
-                emptyDescription="Adjust the assumptions above, name your scenario, and click Save to compare multiple scenarios."
-              />
-
-              {multiScenarioChartData.length > 1 && (
-                <div>
-                  <h3 className="mb-3 text-sm font-semibold text-slate-900">
-                    Side-by-Side Scenario Comparison Chart
-                  </h3>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={multiScenarioChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} />
-                        <YAxis
-                          tick={{ fontSize: 11, fill: '#64748b' }}
-                          tickFormatter={(v: number) => formatCurrency(v, currency, true)}
-                        />
-                        <Tooltip
-                          formatter={(val) =>
-                            typeof val === 'number' ? formatCurrency(val, currency) : String(val)
-                          }
-                        />
-                        <Legend wrapperStyle={{ fontSize: '12px' }} />
-                        <Bar dataKey="Revenue" fill="#254de4" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="GrossProfit" name="Gross Profit" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="OperatingProfit" name="Operating Profit" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+          {activeTab === 'breakdown' && (
+            <Card padding="sm" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <CardHeader className="mb-2 shrink-0">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setPopOutSection('breakdown')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setPopOutSection('breakdown');
+                    }
+                  }}
+                  aria-label={`Open full-size ${ft.breakdownTitle}`}
+                  className="cursor-pointer rounded-lg p-1 transition-colors hover:bg-slate-50"
+                >
+                  <CardTitle>{ft.breakdownTitle}</CardTitle>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </>
+              </CardHeader>
+              <CardContent className="min-h-0 flex-1 overflow-hidden">
+                <DataTable columns={comparisonColumns} data={simulation.rows} rowKey={(r) => r.id} />
+              </CardContent>
+            </Card>
+          )}
+
+        </div>
       )}
-
-      {/* Rename Scenario Modal */}
-      <Modal
-        isOpen={Boolean(renameTarget)}
-        onClose={() => setRenameTarget(null)}
-        title="Rename Scenario"
-        description={`Update name for "${renameTarget?.name ?? ''}".`}
-        size="sm"
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setRenameTarget(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => void handleConfirmRename()}>
-              Save Name
-            </Button>
-          </>
-        }
-      >
-        <Input
-          label="Scenario Name"
-          value={renameValue}
-          onChange={(e) => setRenameValue(e.target.value)}
-          error={renameError ?? undefined}
-        />
-      </Modal>
-
-      {/* Delete Scenario Confirmation Modal */}
-      <Modal
-        isOpen={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        title="Delete Scenario?"
-        description={`Remove "${deleteTarget?.name ?? ''}" from saved scenarios?`}
-        size="sm"
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                if (deleteTarget) {
-                  deleteScenario(deleteTarget.id);
-                  setSelectedCompareIds((prev) => prev.filter((id) => id !== deleteTarget.id));
-                }
-                setDeleteTarget(null);
-              }}
-            >
-              Delete Scenario
-            </Button>
-          </>
-        }
-      >
-        <p className="text-sm text-slate-600">
-          Your underlying business datasets are unaffected.
-        </p>
-      </Modal>
 
       <FeaturePopOutModal
         isOpen={popOutSection !== null}
         onClose={() => setPopOutSection(null)}
         title={
-          popOutSection === 'chart'
-            ? 'Baseline vs. Hypothetical Comparison'
-            : popOutSection === 'breakdown'
-              ? 'Transparent Formula & Metric Breakdown'
-              : `Saved Scenarios & Comparison (${savedScenarios.length})`
+          popOutSection === 'comparison'
+            ? `${ft.comparisonTitle} — Pop-Out View`
+            : `${ft.breakdownTitle} — Pop-Out View`
         }
-        description="Interactive What-If Simulation"
+        description="Interactive scenario projection computed from your active dataset inputs."
         popoutPath="/what-if"
       >
-        {popOutSection === 'chart' && simulation.isValid && (
+        {popOutSection === 'comparison' && (
           <div className="h-[60vh] min-h-[360px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
@@ -716,25 +367,14 @@ export function WhatIfPage() {
                   }
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="Baseline" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Hypothetical" fill="#254de4" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Baseline" name={charts.baseline} fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Hypothetical" name={charts.hypothetical} fill="#254de4" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
         {popOutSection === 'breakdown' && (
-          <DataTable
-            columns={comparisonColumns}
-            data={simulation.rows}
-            rowKey={(r) => `pop-${r.id}`}
-          />
-        )}
-        {popOutSection === 'scenarios' && (
-          <DataTable
-            columns={scenarioColumns}
-            data={savedScenarios}
-            rowKey={(s) => `pop-${s.id}`}
-          />
+          <DataTable columns={comparisonColumns} data={simulation.rows} rowKey={(r) => `pop-${r.id}`} />
         )}
       </FeaturePopOutModal>
     </div>

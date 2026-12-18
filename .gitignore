@@ -11,10 +11,11 @@ clarionbi-project.zip
 
 # Environment variables (never commit real credentials)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
 
 # Supabase CLI local temp
 supabase/.temp/

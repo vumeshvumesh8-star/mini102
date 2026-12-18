@@ -1,5 +1,5 @@
 import type { User } from '@supabase/supabase-js';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractFinancialInputsFromDatasets } from '@/analytics/inputExtractor';
@@ -13,6 +13,7 @@ import { ALL_USER_DATASETS_ID, WorkspaceProvider } from '@/context/WorkspaceCont
 import { DEMO_BUSINESS_DATASETS } from '@/tests/fixtures/sampleDatasets';
 import { supabase } from '@/lib/supabase';
 import * as aiService from '@/services/aiService';
+import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { AiAssistantPage } from '@/pages/AiAssistantPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
@@ -335,30 +336,42 @@ describe('Stage 13: Senior QA End-to-End Integration Suite', () => {
     expect(fullMetrics.find((m) => m.id === 'current_ratio')?.status).toBe('computed');
   });
 
-  it('TEST 4: verifies Dashboard empty state, CSV dataset loading, and KPI explainability modal', async () => {
+  it('TEST 4: verifies Dashboard empty state, CSV dataset loading without metrics/charts, and Analytics KPI explainability modal', async () => {
     render(
       <MemoryRouter>
         <AuthProvider>
           <WorkspaceProvider>
             <SampleDatasetLoader />
             <DashboardPage />
+            <AnalyticsPage />
           </WorkspaceProvider>
         </AuthProvider>
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/No business data sheet loaded yet/i)).toBeTruthy();
+    expect(screen.queryByText(/No business data sheet loaded yet/i)).toBeNull();
+    expect(screen.queryByText(/No Dataset Loaded/i)).toBeNull();
+    expect(screen.queryByText(/Make informed decisions/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit Data Sheet/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pop out Business Intelligence Dashboard/i })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Upload Data Sheet/i }).length).toBeGreaterThan(0);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Load Sample CSVs/i }));
     });
-    expect(await screen.findAllByText('Revenue')).toBeTruthy();
+    expect(await screen.findByText('Total Revenue')).toBeTruthy();
+    expect(screen.getByText('Total Cost')).toBeTruthy();
+    expect(screen.getAllByText('Profit').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Profit & Loss')).toBeNull();
+    expect(screen.getByRole('button', { name: /Show Graphs & Charts \(14\)/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Show Metrics \(13\)/i })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /13 Metrics/i })).toBeNull();
+    expect(screen.queryByLabelText(/Select Dashboard Graph/i)).toBeNull();
 
-    const grossProfitCard = screen
-      .getAllByRole('button')
-      .find((b) => b.textContent?.includes('Gross Profit') && b.textContent?.includes('Explain'));
-    expect(grossProfitCard).toBeTruthy();
-    fireEvent.click(grossProfitCard!);
+    // Financial Analytics: no Pop Out button shown, but clicking the metric card pops out its explainability modal
+    expect(screen.queryByRole('button', { name: /^Pop out Gross Profit$/i })).toBeNull();
+    const grossProfitCard = screen.getByRole('button', { name: /^Inspect Gross Profit$/i });
+    fireEvent.click(grossProfitCard);
     expect(screen.getByRole('dialog').textContent).toMatch(/Revenue - COGS/i);
   });
 
@@ -378,19 +391,25 @@ describe('Stage 13: Senior QA End-to-End Integration Suite', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Load Sample CSVs/i }));
     });
-    await screen.findByLabelText(/Scenario Name/i);
+    await screen.findByRole('slider', { name: /Product Selling Price \(%\)/i });
+    const whatIfShell = screen.getByTestId('whatif-no-scroll-shell');
+    expect(screen.queryByText(/Hypothetical Simulator — Not Guaranteed/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reset Assumptions/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Saved Scenarios/i })).toBeNull();
+    expect(screen.queryByLabelText(/Scenario Name/i)).toBeNull();
+    expect(within(whatIfShell).queryByRole('button', { name: /Pop Out/i })).toBeNull();
 
-    // Save a new What-If scenario and verify it appears in Saved Scenarios table
-    const scenNameInput = screen.getByLabelText(/Scenario Name/i);
-    fireEvent.change(scenNameInput, { target: { value: 'QA +10% Price Test' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
-    expect(screen.getAllByText('QA +10% Price Test').length).toBeGreaterThan(0);
-
-    // Delete scenario via confirmation dialog and confirm deletion
-    fireEvent.click(screen.getByRole('button', { name: /Delete scenario QA \+10% Price Test/i }));
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Delete Scenario$/i }));
-    expect(screen.queryByText('QA +10% Price Test')).toBeNull();
+    // Update a lever and verify click-to-pop-out opens simulation comparison modal cleanly
+    fireEvent.change(screen.getByRole('slider', { name: /Product Selling Price \(%\)/i }), {
+      target: { value: '10' },
+    });
+    fireEvent.click(
+      within(whatIfShell).getByRole('button', {
+        name: /Open full-size Baseline vs\. Hypothetical Comparison/i,
+      })
+    );
+    expect(screen.getByRole('dialog').textContent).toMatch(/Pop-Out View/i);
+    fireEvent.click(screen.getByRole('button', { name: /Close modal/i }));
 
     // Verify AI Assistant disables Ask on empty input & shows setup banner when Supabase client is absent
     if (!supabase) {

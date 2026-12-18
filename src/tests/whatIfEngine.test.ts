@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyFinancialInputs } from '@/analytics/inputExtractor';
 import {
+  buildAutoWhatIfScenarios,
   DEFAULT_WHAT_IF_ASSUMPTIONS,
+  deriveRecommendedWhatIfAssumptions,
   runWhatIfSimulationFromInputs,
   validateWhatIfAssumptions,
 } from '@/analytics/whatIfEngine';
@@ -110,5 +112,17 @@ describe('Stage 9: What-If Validation & Pure Calculations', () => {
     expect(result.projectedBreakEvenUnits).toBeNull();
     const bepRow = result.rows.find((r) => r.id === 'break_even_units');
     expect(bepRow?.unavailableReason).toContain('Contribution margin');
+  });
+
+  it('derives data-driven recommended assumptions and 3 deterministic scenarios automatically', () => {
+    const baseline = sampleInputs();
+    const rec = deriveRecommendedWhatIfAssumptions(baseline);
+    expect(rec.priceChangePct).toBeGreaterThan(0);
+    expect(rec.volumeChangePct).toBeGreaterThan(0);
+
+    const autoScenarios = buildAutoWhatIfScenarios('ds-1', 'Retail Sheet', baseline);
+    expect(autoScenarios).toHaveLength(3);
+    expect(autoScenarios[0]?.name).toContain('Retail Sheet');
+    expect(autoScenarios[0]?.projectedRevenue).toBeGreaterThan(baseline.revenue!);
   });
 });

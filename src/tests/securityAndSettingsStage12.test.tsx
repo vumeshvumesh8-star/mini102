@@ -240,12 +240,16 @@ describe('Stage 12: Security, RLS Audit, Input Sanitization & Settings', () => {
     });
 
     expect(screen.getByText('Settings & Security')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Security & Connection' })).toBeNull();
+    expect(screen.queryByText('AI Configuration Status')).toBeNull();
+    expect(screen.queryByText('Supabase Connection Test')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'All Settings' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Display & Alerts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pop Out/i })).toBeNull();
     expect(screen.getByText('User Profile')).toBeTruthy();
     expect(screen.getByText(/Business Profile & Fiscal Settings/i)).toBeTruthy();
-    expect(screen.getByText('Metric Display Preferences')).toBeTruthy();
-    expect(screen.getByText('Notification Preferences')).toBeTruthy();
-    expect(screen.getByText('AI Configuration Status')).toBeTruthy();
-    expect(screen.getByText(/Security Verification & Limitations/i)).toBeTruthy();
+    expect(screen.queryByText('Metric Display Preferences')).toBeNull();
+    expect(screen.queryByText('Notification Preferences')).toBeNull();
 
     // Test accessible validation error on invalid 1-char user name
     const fullNameInput = screen.getByLabelText(/Full Name/i);
@@ -261,13 +265,5 @@ describe('Stage 12: Security, RLS Audit, Input Sanitization & Settings', () => {
       fireEvent.click(screen.getByRole('button', { name: /Save User Profile/i }));
     });
     expect(screen.getByText('User profile saved')).toBeTruthy();
-
-    // Open confirmation dialog for Reset Preferences and confirm
-    fireEvent.click(screen.getByRole('button', { name: /Reset Preferences/i }));
-    expect(screen.getByRole('dialog').textContent).toMatch(
-      /Reset Display & Notification Preferences\?/i
-    );
-    fireEvent.click(screen.getAllByRole('button', { name: /Reset Preferences/i })[1]);
-    expect(screen.getByText(/Display & notification preferences reset/i)).toBeTruthy();
   });
 });

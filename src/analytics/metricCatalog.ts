@@ -1,5 +1,21 @@
 import type { MetricDefinition, MetricDomain } from '@/types/bi';
 
+export const CORE_BUSINESS_METRIC_IDS = new Set<string>([
+  'revenue',
+  'cogs',
+  'gross_profit',
+  'ebitda',
+  'net_profit',
+  'gross_profit_margin',
+  'operating_profit_margin',
+  'net_profit_margin',
+  'roi',
+  'current_ratio',
+  'sales_growth_rate',
+  'average_order_value',
+  'break_even_point',
+]);
+
 export const METRIC_DOMAIN_LABELS: Record<MetricDomain, string> = {
   financial_performance: '1. Financial Performance',
   profitability: '2. Profitability',

@@ -4,6 +4,7 @@ import type {
   BusinessProfile,
   BusinessRecord,
   ClvAssumptions,
+  DatasetHistoryEntry,
   DatasetInfo,
   DateRangeFilter,
   ExportLogItem,
@@ -44,6 +45,10 @@ export interface WorkspaceContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
   renameUserDataset: (datasetId: string, newName: string) => Promise<{ ok: boolean; error?: string }>;
   deleteUserDataset: (datasetId: string) => void;
+  datasetHistory: DatasetHistoryEntry[];
+  restoreDatasetFromHistory: (historyId: string) => void;
+  deleteDatasetHistoryEntry: (historyId: string) => void;
+  clearDatasetHistory: () => void;
 
   dateRange: DateRangeFilter;
   setDateRange: (next: DateRangeFilter) => void;
@@ -56,9 +61,13 @@ export interface WorkspaceContextValue {
 
   notifications: NotificationItem[];
   unreadNotificationCount: number;
+  markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   clearNotifications: () => void;
   addNotification: (item: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => void;
+
+  requestedGraphPopOut: string | null;
+  setRequestedGraphPopOut: (graphId: string | null) => void;
 
   savedScenarios: SavedScenario[];
   saveScenario: (scenario: Omit<SavedScenario, 'id' | 'createdAt'>) => void;

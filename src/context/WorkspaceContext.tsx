@@ -5,13 +5,17 @@ import {
   filterSalesRecordsByDateRange,
 } from '@/analytics/inputExtractor';
 import { computeAll25Metrics } from '@/analytics/metricEngine';
+import { analyzeBusinessPerformance, DEFAULT_MONITORING_THRESHOLDS } from '@/analytics/performanceMonitor';
+import { buildAutoWhatIfScenarios } from '@/analytics/whatIfEngine';
 import { useAuth } from '@/context/useAuth';
 import {
+  formatMetricValue,
   setActiveCurrencyConversion,
   type CurrencyConversionConfig,
 } from '@/lib/formatters';
 import { supabase } from '@/lib/supabase';
 import {
+  clearReportsFromDb,
   deleteDatasetFromDb,
   deleteScenarioFromDb,
   ensureUserBusiness,
@@ -35,9 +39,11 @@ import {
 import type {
   BusinessProfile,
   CurrencyCode,
+  DatasetHistoryEntry,
   DatasetInfo,
   DateRangeFilter,
   ExportLogItem,
+  LanguageCode,
   NotificationItem,
   SavedScenario,
   UserProfileInfo,
@@ -45,26 +51,21 @@ import type {
 } from '@/types/bi';
 import { WorkspaceContext, type WorkspaceContextValue } from './useWorkspace';
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-welcome',
-    title: 'Workspace initialized',
-    description:
-      'Upload a business data sheet to calculate your 25 explainable metrics and apply insights across every module.',
-    timestamp: new Date().toISOString(),
-    read: false,
-    tone: 'info',
-  },
-];
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 
 export const ALL_USER_DATASETS_ID = '__all_user_datasets__';
 const LOCAL_PREFS_STORAGE_KEY = 'clarionbi.workspace_preferences.v1';
 const LOCAL_PROFILE_STORAGE_KEY = 'clarionbi.business_profile.v1';
 const LOCAL_CURRENCY_CONV_STORAGE_KEY = 'clarionbi.currency_conversion.v1';
 const LOCAL_DATASETS_STORAGE_KEY = 'clarionbi.local_datasets.v1';
+const LOCAL_DATASET_HISTORY_KEY = 'clarionbi.dataset_history.v1';
 const LOCAL_SELECTED_DS_KEY = 'clarionbi.selected_dataset.v1';
-const VALID_THEMES = new Set(['dark', 'light', 'ocean', 'emerald', 'sunset']);
+const LOCAL_EXPORT_LOGS_KEY = 'clarionbi.export_logs.v1';
+const MAX_STORED_EXPORT_LOGS = 100;
+const MAX_STORED_HISTORY_ENTRIES = 50;
+const VALID_THEMES = new Set(['light', 'dark']);
 const VALID_CURRENCIES = new Set<CurrencyCode>(['INR', 'USD', 'EUR', 'GBP']);
+const VALID_LANGUAGES = new Set<LanguageCode>(['en', 'hi', 'kn', 'te', 'ta', 'mr']);
 
 const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   businessName: 'Clarion Retail Studio',
@@ -147,6 +148,70 @@ function readStoredSelectedDatasetId(): string | null {
   }
 }
 
+function readStoredDatasetHistory(): DatasetHistoryEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DATASET_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as DatasetHistoryEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredDatasetHistory(entries: DatasetHistoryEntry[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      LOCAL_DATASET_HISTORY_KEY,
+      JSON.stringify(entries.slice(0, MAX_STORED_HISTORY_ENTRIES))
+    );
+  } catch {
+    // Ignore localStorage quota exceeded on very large data sheets
+  }
+}
+
+function readStoredExportLogs(): ExportLogItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_EXPORT_LOGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is ExportLogItem => {
+        if (!item || typeof item !== 'object') return false;
+        const candidate = item as Partial<ExportLogItem>;
+        return (
+          typeof candidate.id === 'string' &&
+          typeof candidate.filename === 'string' &&
+          (candidate.format === 'CSV' ||
+            candidate.format === 'PDF' ||
+            candidate.format === 'EXCEL') &&
+          typeof candidate.datasetName === 'string' &&
+          typeof candidate.createdAt === 'string' &&
+          typeof candidate.rowCount === 'number'
+        );
+      })
+      .slice(0, MAX_STORED_EXPORT_LOGS);
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredExportLogs(logs: ExportLogItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      LOCAL_EXPORT_LOGS_KEY,
+      JSON.stringify(logs.slice(0, MAX_STORED_EXPORT_LOGS))
+    );
+  } catch {
+    // ignore localStorage quota errors
+  }
+}
+
 function readStoredPreferences(): WorkspacePreferences {
   if (typeof window === 'undefined') return DEFAULT_WORKSPACE_PREFERENCES;
   try {
@@ -154,11 +219,15 @@ function readStoredPreferences(): WorkspacePreferences {
     if (!raw) return DEFAULT_WORKSPACE_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>;
     const resolvedTheme =
-      parsed.theme && VALID_THEMES.has(parsed.theme)
+      parsed.theme === 'light' || parsed.theme === 'dark'
         ? parsed.theme
         : DEFAULT_WORKSPACE_PREFERENCES.theme;
+    const resolvedLanguage =
+      parsed.language && VALID_LANGUAGES.has(parsed.language)
+        ? parsed.language
+        : DEFAULT_WORKSPACE_PREFERENCES.language;
     return {
-      language: parsed.language ?? DEFAULT_WORKSPACE_PREFERENCES.language,
+      language: resolvedLanguage,
       theme: resolvedTheme,
       dateFormat: parsed.dateFormat ?? DEFAULT_WORKSPACE_PREFERENCES.dateFormat,
       metrics: {
@@ -202,6 +271,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [userDatasets, setUserDatasets] = useState<DatasetInfo[]>(() =>
     user ? [] : readStoredDatasets()
   );
+  const [datasetHistory, setDatasetHistory] = useState<DatasetHistoryEntry[]>(() => {
+    const stored = readStoredDatasetHistory();
+    if (stored.length > 0) return stored;
+    if (!user) {
+      return readStoredDatasets().map((ds) => ({
+        historyId: `hist-${ds.id}`,
+        datasetId: ds.id,
+        name: ds.name,
+        filename: ds.filename,
+        datasetType: ds.datasetType,
+        uploadedAt: ds.uploadedAt,
+        rowCount: ds.importedRows.length,
+        rejectedRows: ds.validationSummary.rejectedRows,
+        dateRangeStart: ds.dateRangeStart,
+        dateRangeEnd: ds.dateRangeEnd,
+        status: 'active',
+        snapshot: ds,
+      }));
+    }
+    return [];
+  });
   const [selectedUserDatasetId, setSelectedUserDatasetId] = useState<string | null>(() =>
     user ? null : readStoredSelectedDatasetId()
   );
@@ -213,9 +303,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   });
   const [clvAssumptions, setClvAssumptions] = useState(DEFAULT_CLV_ASSUMPTIONS);
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [eventNotifications, setEventNotifications] = useState<NotificationItem[]>(
+    INITIAL_NOTIFICATIONS
+  );
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>([]);
+  const [requestedGraphPopOut, setRequestedGraphPopOut] = useState<string | null>(null);
   const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>([]);
-  const [exportLogs, setExportLogs] = useState<ExportLogItem[]>([]);
+  const [exportLogs, setExportLogs] = useState<ExportLogItem[]>(() => readStoredExportLogs());
   const [isRightAiOpen, setRightAiOpen] = useState<boolean>(true);
   const [isMobileAiOpen, setIsMobileAiOpen] = useState<boolean>(false);
 
@@ -233,7 +328,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const addNotification = useCallback(
     (item: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
-      setNotifications((prev) => [
+      setEventNotifications((prev) => [
         {
           ...item,
           id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -293,8 +388,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (profileRow?.user_preferences && typeof profileRow.user_preferences === 'object') {
           const remotePrefs = profileRow.user_preferences as Partial<WorkspacePreferences>;
           setWorkspacePreferences((prev) => ({
-            language: remotePrefs.language ?? prev.language,
-            theme: remotePrefs.theme ?? prev.theme,
+            language:
+              remotePrefs.language && VALID_LANGUAGES.has(remotePrefs.language)
+                ? remotePrefs.language
+                : prev.language,
+            theme:
+              remotePrefs.theme === 'light' || remotePrefs.theme === 'dark'
+                ? remotePrefs.theme
+                : prev.theme,
             dateFormat: remotePrefs.dateFormat ?? prev.dateFormat,
             metrics: { ...prev.metrics, ...(remotePrefs.metrics ?? {}) },
             notifications: { ...prev.notifications, ...(remotePrefs.notifications ?? {}) },
@@ -302,6 +403,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
 
         setUserDatasets(datasets);
+        setDatasetHistory((prev) => {
+          const existingIds = new Set(prev.map((h) => h.datasetId));
+          const mergedFromRemote: DatasetHistoryEntry[] = datasets
+            .filter((d) => !existingIds.has(d.id))
+            .map((ds) => ({
+              historyId: `hist-${ds.id}`,
+              datasetId: ds.id,
+              name: ds.name,
+              filename: ds.filename,
+              datasetType: ds.datasetType,
+              uploadedAt: ds.uploadedAt,
+              rowCount: ds.importedRows.length,
+              rejectedRows: ds.validationSummary.rejectedRows,
+              dateRangeStart: ds.dateRangeStart,
+              dateRangeEnd: ds.dateRangeEnd,
+              status: 'active',
+              snapshot: ds,
+            }));
+          const updated = [...mergedFromRemote, ...prev].map((h) => ({
+            ...h,
+            status: (datasets.some((d) => d.id === h.datasetId) ? 'active' : 'archived') as
+              | 'active'
+              | 'archived',
+          }));
+          writeStoredDatasetHistory(updated);
+          return updated;
+        });
         const storedId = readStoredSelectedDatasetId();
         const isStoredValid =
           storedId &&
@@ -314,7 +442,34 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               : datasets[0]?.id ?? null
         );
         setSavedScenarios(scenarios);
-        setExportLogs(reports);
+
+        const localStoredLogs = readStoredExportLogs();
+        const unsyncedLocal = localStoredLogs.filter(
+          (localItem) =>
+            localItem.id.startsWith('exp-') &&
+            !reports.some(
+              (r) =>
+                r.filename === localItem.filename &&
+                r.datasetName === localItem.datasetName &&
+                Math.abs(Date.parse(r.createdAt) - Date.parse(localItem.createdAt)) < 60_000
+            )
+        );
+        const mergedReports = [...unsyncedLocal, ...reports].slice(0, MAX_STORED_EXPORT_LOGS);
+        writeStoredExportLogs(mergedReports);
+        setExportLogs(mergedReports);
+
+        if (unsyncedLocal.length > 0) {
+          void Promise.all(
+            unsyncedLocal.map((entry) =>
+              recordReportToDb(business.id, user.id, null, {
+                filename: entry.filename,
+                format: entry.format,
+                datasetName: entry.datasetName,
+                rowCount: entry.rowCount,
+              }).catch(() => undefined)
+            )
+          );
+        }
       } catch (err) {
         if (!isMounted) return;
         addNotification({
@@ -334,12 +489,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, [user, addNotification]);
 
+  const markNotificationRead = useCallback((id: string) => {
+    setReadNotificationIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setEventNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+    );
+  }, []);
+
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setEventNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
   const clearNotifications = useCallback(() => {
-    setNotifications([]);
+    setEventNotifications([]);
   }, []);
 
   const updateUserProfile = useCallback(
@@ -379,7 +541,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const activeTheme = VALID_THEMES.has(workspacePreferences.theme)
       ? workspacePreferences.theme
       : 'dark';
-    document.documentElement.classList.toggle('dark', activeTheme !== 'light');
+    document.documentElement.classList.toggle('dark', activeTheme === 'dark');
     document.documentElement.setAttribute('data-theme', activeTheme);
     document.documentElement.lang = workspacePreferences.language;
   }, [workspacePreferences.theme, workspacePreferences.language]);
@@ -387,9 +549,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const updateWorkspacePreferences = useCallback(
     (next: Partial<WorkspacePreferences>) => {
       setWorkspacePreferences((prev) => {
+        const nextTheme =
+          next.theme === 'light' || next.theme === 'dark' ? next.theme : prev.theme;
         const merged: WorkspacePreferences = {
           language: next.language ?? prev.language,
-          theme: next.theme ?? prev.theme,
+          theme: nextTheme,
           dateFormat: next.dateFormat ?? prev.dateFormat,
           metrics: { ...prev.metrics, ...(next.metrics ?? {}) },
           notifications: { ...prev.notifications, ...(next.notifications ?? {}) },
@@ -534,19 +698,51 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           });
           setDateRange({ preset: 'all', startDate: '', endDate: '' });
 
-          if (workspacePreferences.notifications.uploadValidation) {
-            addNotification({
-              title: 'Dataset synced to PostgreSQL',
-              description: `${persisted.name} (${persisted.importedRows.length} imported, ${persisted.validationSummary.rejectedRows} rejected).`,
-              tone: 'success',
-            });
+          const dsInputs = extractFinancialInputsFromDatasets([persisted], {
+            preset: 'all',
+            startDate: '',
+            endDate: '',
+          }).current;
+          const autoScenarios = buildAutoWhatIfScenarios(persisted.id, persisted.name, dsInputs);
+          if (autoScenarios.length > 0) {
+            setSavedScenarios((prev) => [
+              ...autoScenarios,
+              ...prev.filter((s) => !s.id.startsWith(`scen-auto-${persisted.id}-`)),
+            ]);
           }
+
+          setDatasetHistory((prev) => {
+            const entry: DatasetHistoryEntry = {
+              historyId: `hist-${persisted.id}-${Date.now()}`,
+              datasetId: persisted.id,
+              name: persisted.name,
+              filename: persisted.filename,
+              datasetType: persisted.datasetType,
+              uploadedAt: persisted.uploadedAt,
+              rowCount: persisted.importedRows.length,
+              rejectedRows: persisted.validationSummary.rejectedRows,
+              dateRangeStart: persisted.dateRangeStart,
+              dateRangeEnd: persisted.dateRangeEnd,
+              status: 'active',
+              snapshot: persisted,
+            };
+            const nextHistory = [
+              entry,
+              ...prev.map((item) =>
+                item.datasetId === replaceExistingId
+                  ? { ...item, status: 'archived' as const }
+                  : item
+              ),
+            ].slice(0, MAX_STORED_HISTORY_ENTRIES);
+            writeStoredDatasetHistory(nextHistory);
+            return nextHistory;
+          });
           return { ok: true };
         } catch (err) {
           const message =
             err instanceof Error ? err.message : 'Failed to save dataset to Supabase.';
           addNotification({
-            title: 'Database import failed',
+            title: 'Database Import Alert',
             description: message,
             tone: 'warning',
           });
@@ -587,13 +783,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       setDateRange({ preset: 'all', startDate: '', endDate: '' });
 
-      if (workspacePreferences.notifications.uploadValidation) {
-        addNotification({
-          title: replaceExistingId ? 'Dataset replaced' : 'Dataset imported',
-          description: `${taggedDataset.name}: ${taggedDataset.importedRows.length} imported, ${taggedDataset.validationSummary.rejectedRows} rejected.`,
-          tone: 'success',
-        });
+      const dsInputs = extractFinancialInputsFromDatasets([taggedDataset], {
+        preset: 'all',
+        startDate: '',
+        endDate: '',
+      }).current;
+      const autoScenarios = buildAutoWhatIfScenarios(
+        taggedDataset.id,
+        taggedDataset.name,
+        dsInputs
+      );
+      if (autoScenarios.length > 0) {
+        setSavedScenarios((prev) => [
+          ...autoScenarios,
+          ...prev.filter((s) => !s.id.startsWith(`scen-auto-${taggedDataset.id}-`)),
+        ]);
       }
+
+      setDatasetHistory((prev) => {
+        const entry: DatasetHistoryEntry = {
+          historyId: `hist-${taggedDataset.id}-${Date.now()}`,
+          datasetId: taggedDataset.id,
+          name: taggedDataset.name,
+          filename: taggedDataset.filename,
+          datasetType: taggedDataset.datasetType,
+          uploadedAt: taggedDataset.uploadedAt,
+          rowCount: taggedDataset.importedRows.length,
+          rejectedRows: taggedDataset.validationSummary.rejectedRows,
+          dateRangeStart: taggedDataset.dateRangeStart,
+          dateRangeEnd: taggedDataset.dateRangeEnd,
+          status: 'active',
+          snapshot: taggedDataset,
+        };
+        const nextHistory = [
+          entry,
+          ...prev.map((item) =>
+            item.datasetId === replaceExistingId ? { ...item, status: 'archived' as const } : item
+          ),
+        ].slice(0, MAX_STORED_HISTORY_ENTRIES);
+        writeStoredDatasetHistory(nextHistory);
+        return nextHistory;
+      });
       return { ok: true };
     },
     [
@@ -601,7 +831,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeBusinessId,
       clvAssumptions,
       addNotification,
-      workspacePreferences.notifications.uploadValidation,
     ]
   );
 
@@ -639,14 +868,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return next;
       });
-      addNotification({
-        title: 'Dataset renamed',
-        description: `Renamed dataset to "${trimmed}".`,
-        tone: 'info',
+      setDatasetHistory((prev) => {
+        const next = prev.map((h) => (h.datasetId === datasetId ? { ...h, name: trimmed } : h));
+        writeStoredDatasetHistory(next);
+        return next;
       });
       return { ok: true };
     },
-    [userDatasets, user, addNotification]
+    [userDatasets, user]
   );
 
   const deleteUserDataset = useCallback(
@@ -669,25 +898,73 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return remaining;
       });
+      setDatasetHistory((prev) => {
+        const next = prev.map((h) =>
+          h.datasetId === datasetId ? { ...h, status: 'archived' as const } : h
+        );
+        writeStoredDatasetHistory(next);
+        return next;
+      });
 
       if (user && supabase) {
         void deleteDatasetFromDb(datasetId).catch((err: unknown) => {
           addNotification({
-            title: 'Database delete failed',
+            title: 'Database Delete Alert',
             description: err instanceof Error ? err.message : 'Could not delete dataset.',
             tone: 'warning',
           });
         });
       }
-
-      addNotification({
-        title: 'Dataset removed',
-        description: 'The selected user dataset was deleted.',
-        tone: 'warning',
-      });
     },
     [selectedUserDatasetId, user, addNotification]
   );
+
+  const restoreDatasetFromHistory = useCallback(
+    (historyId: string) => {
+      const target = datasetHistory.find((h) => h.historyId === historyId);
+      if (!target) return;
+      const restored = target.snapshot;
+      setUserDatasets((prev) => {
+        const exists = prev.some((d) => d.id === restored.id);
+        const nextList = exists ? prev : [restored, ...prev];
+        if (!user) {
+          try {
+            window.localStorage.setItem(LOCAL_DATASETS_STORAGE_KEY, JSON.stringify(nextList));
+          } catch {
+            // ignore
+          }
+        }
+        return nextList;
+      });
+      setSelectedUserDatasetId(restored.id);
+      try {
+        window.localStorage.setItem(LOCAL_SELECTED_DS_KEY, restored.id);
+      } catch {
+        // ignore
+      }
+      setDatasetHistory((prev) => {
+        const next = prev.map((h) =>
+          h.datasetId === restored.id ? { ...h, status: 'active' as const } : h
+        );
+        writeStoredDatasetHistory(next);
+        return next;
+      });
+    },
+    [datasetHistory, user]
+  );
+
+  const deleteDatasetHistoryEntry = useCallback((historyId: string) => {
+    setDatasetHistory((prev) => {
+      const next = prev.filter((h) => h.historyId !== historyId);
+      writeStoredDatasetHistory(next);
+      return next;
+    });
+  }, []);
+
+  const clearDatasetHistory = useCallback(() => {
+    setDatasetHistory([]);
+    writeStoredDatasetHistory([]);
+  }, []);
 
   const isAllUserDatasetsSelected =
     selectedUserDatasetId === ALL_USER_DATASETS_ID && userDatasets.length > 1;
@@ -801,19 +1078,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const recordExportLog = useCallback(
     (log: Omit<ExportLogItem, 'id' | 'createdAt'>) => {
-      setExportLogs((prev) => [
-        {
-          ...log,
-          id: `exp-${Date.now()}`,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      const nextEntry: ExportLogItem = {
+        ...log,
+        id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setExportLogs((prev) => {
+        const next = [nextEntry, ...prev].slice(0, MAX_STORED_EXPORT_LOGS);
+        writeStoredExportLogs(next);
+        return next;
+      });
 
       if (user && activeBusinessId && supabase) {
         const dbDatasetId =
           activeDataset && activeDataset.source === 'user' ? activeDataset.id : null;
-        void recordReportToDb(activeBusinessId, user.id, dbDatasetId, log).catch(() => undefined);
+        void recordReportToDb(activeBusinessId, user.id, dbDatasetId, log).catch(
+          (err: unknown) => {
+            addNotification({
+              title: 'Export saved locally (cloud sync pending)',
+              description:
+                err instanceof Error
+                  ? err.message
+                  : 'Could not sync report audit log to Supabase.',
+              tone: 'warning',
+            });
+          }
+        );
       }
 
       if (workspacePreferences.notifications.reportExports) {
@@ -829,7 +1119,194 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const clearExportLogs = useCallback(() => {
     setExportLogs([]);
-  }, []);
+    writeStoredExportLogs([]);
+    if (user && activeBusinessId && supabase) {
+      void clearReportsFromDb(activeBusinessId).catch(() => undefined);
+    }
+  }, [user, activeBusinessId]);
+
+  const graphPerformanceNotifications = useMemo<NotificationItem[]>(() => {
+    if (
+      activeAnalysisDatasets.length === 0 ||
+      !workspacePreferences.notifications.performanceAlerts
+    ) {
+      return [];
+    }
+
+    const perf = analyzeBusinessPerformance(
+      activeAnalysisDatasets,
+      dateRange,
+      computedMetrics,
+      DEFAULT_MONITORING_THRESHOLDS,
+      businessProfile.currency
+    );
+
+    const revMetric = computedMetrics.find((m) => m.id === 'revenue');
+    const netMetric = computedMetrics.find((m) => m.id === 'net_profit');
+    const gpMetric = computedMetrics.find((m) => m.id === 'gross_profit');
+    const ebitdaMetric = computedMetrics.find((m) => m.id === 'ebitda');
+    const totalCost =
+      (financialInputs.cogs ?? 0) +
+      (financialInputs.operatingExpenses ?? 0) +
+      (financialInputs.marketingSpend ?? 0) +
+      (financialInputs.interestExpense ?? 0) +
+      (financialInputs.taxExpense ?? 0);
+    const hasCosts = financialInputs.cogs !== null || financialInputs.operatingExpenses !== null;
+    const profitLossVal =
+      netMetric?.status === 'computed' && netMetric.value !== null
+        ? netMetric.value
+        : revMetric?.status === 'computed' && revMetric.value !== null && hasCosts
+          ? revMetric.value - totalCost
+          : null;
+
+    const revText =
+      revMetric?.status === 'computed'
+        ? formatMetricValue(
+            revMetric.value,
+            revMetric.unit,
+            businessProfile.currency,
+            workspacePreferences.metrics
+          )
+        : 'N/A';
+    const gpText =
+      gpMetric?.status === 'computed'
+        ? formatMetricValue(
+            gpMetric.value,
+            gpMetric.unit,
+            businessProfile.currency,
+            workspacePreferences.metrics
+          )
+        : 'N/A';
+
+    const alerts: NotificationItem[] = [];
+
+    // 1. Data validation alert if any rows were rejected
+    const totalRejected = activeAnalysisDatasets.reduce(
+      (sum, ds) => sum + ds.validationSummary.rejectedRows,
+      0
+    );
+    if (totalRejected > 0) {
+      alerts.push({
+        id: `alert-validation-${activeDataset?.id ?? 'all'}`,
+        title: 'Data Validation Alert',
+        description: `${totalRejected} invalid row${totalRejected === 1 ? '' : 's'} skipped during validation. Check History for dataset details.`,
+        timestamp: activeDataset?.uploadedAt ?? 'active',
+        read: false,
+        tone: 'warning',
+        category: 'performance',
+        actionPath: '/history',
+      });
+    }
+
+    // 2. Operating / Net Loss alert
+    if (profitLossVal !== null && profitLossVal < 0) {
+      alerts.push({
+        id: `alert-loss-${activeDataset?.id ?? 'all'}`,
+        title: 'Financial Loss Alert',
+        description: `Operating costs exceed revenue by ${formatMetricValue(
+          Math.abs(profitLossVal),
+          'currency',
+          businessProfile.currency,
+          workspacePreferences.metrics
+        )}. Review expenses in Business Performance.`,
+        timestamp: activeDataset?.uploadedAt ?? 'active',
+        read: false,
+        tone: 'warning',
+        category: 'performance',
+        actionPath: '/performance',
+      });
+    }
+
+    // 3. Missing column alert for EBITDA when D&A isn't provided
+    if (ebitdaMetric?.status === 'unavailable' && revMetric?.status === 'computed') {
+      alerts.push({
+        id: `alert-ebitda-missing-${activeDataset?.id ?? 'all'}`,
+        title: 'Missing Data Alert: EBITDA',
+        description: `Missing columns (${ebitdaMetric.missingFields.join(', ')}) required to calculate EBITDA.`,
+        timestamp: activeDataset?.uploadedAt ?? 'active',
+        read: false,
+        tone: 'info',
+        category: 'performance',
+        actionPath: '/analytics',
+      });
+    }
+
+    // 4. Performance & anomaly alerts from performanceMonitor
+    for (const alert of perf.alerts.slice(0, 5)) {
+      alerts.push({
+        id: `perf-alert-${alert.id}`,
+        title: `${alert.metricName} Alert (${alert.observedValue})`,
+        description: alert.reason,
+        timestamp: alert.timePeriod || 'active',
+        read: false,
+        tone:
+          alert.severity === 'positive'
+            ? 'success'
+            : alert.severity === 'critical' || alert.severity === 'warning'
+              ? 'warning'
+              : 'info',
+        category: 'performance',
+        actionPath: '/performance',
+      });
+    }
+
+    // 5. Healthy summary alert when no negative anomalies/missing alerts fired
+    if (alerts.length === 0) {
+      alerts.push({
+        id: `alert-healthy-${activeDataset?.id ?? 'all'}`,
+        title: 'Financial Alert: All Checks Healthy',
+        description: `No anomalies detected. Revenue: ${revText} • Gross Profit: ${gpText}.`,
+        timestamp: activeDataset?.uploadedAt ?? 'active',
+        read: false,
+        tone: 'success',
+        category: 'performance',
+        actionPath: '/dashboard',
+      });
+    }
+
+    return alerts;
+  }, [
+    activeAnalysisDatasets,
+    activeDataset,
+    businessProfile.currency,
+    computedMetrics,
+    dateRange,
+    financialInputs.cogs,
+    financialInputs.interestExpense,
+    financialInputs.marketingSpend,
+    financialInputs.operatingExpenses,
+    financialInputs.taxExpense,
+    workspacePreferences.metrics,
+    workspacePreferences.notifications.performanceAlerts,
+  ]);
+
+  const notifications = useMemo<NotificationItem[]>(() => {
+    const combined = [...graphPerformanceNotifications, ...eventNotifications].filter(
+      (n) => !dismissedNotificationIds.includes(n.id)
+    );
+    return combined.map((n) => ({
+      ...n,
+      read: n.read || readNotificationIds.includes(n.id),
+    }));
+  }, [graphPerformanceNotifications, eventNotifications, dismissedNotificationIds, readNotificationIds]);
+
+  const markAllNotificationsReadSynced = useCallback(() => {
+    markAllNotificationsRead();
+    setReadNotificationIds((prev) => {
+      const next = new Set(prev);
+      for (const n of notifications) next.add(n.id);
+      return Array.from(next);
+    });
+  }, [markAllNotificationsRead, notifications]);
+
+  const clearAllNotificationsSynced = useCallback(() => {
+    clearNotifications();
+    setDismissedNotificationIds((prev) => {
+      const next = new Set(prev);
+      for (const n of notifications) next.add(n.id);
+      return Array.from(next);
+    });
+  }, [clearNotifications, notifications]);
 
   const unreadNotificationCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -856,6 +1333,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addUserDataset,
       renameUserDataset,
       deleteUserDataset,
+      datasetHistory,
+      restoreDatasetFromHistory,
+      deleteDatasetHistoryEntry,
+      clearDatasetHistory,
       dateRange,
       setDateRange,
       clvAssumptions,
@@ -866,9 +1347,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       computedMetrics,
       notifications,
       unreadNotificationCount,
-      markAllNotificationsRead,
-      clearNotifications,
+      markNotificationRead,
+      markAllNotificationsRead: markAllNotificationsReadSynced,
+      clearNotifications: clearAllNotificationsSynced,
       addNotification,
+      requestedGraphPopOut,
+      setRequestedGraphPopOut,
       savedScenarios,
       saveScenario,
       renameScenario,
@@ -901,6 +1385,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addUserDataset,
       renameUserDataset,
       deleteUserDataset,
+      datasetHistory,
+      restoreDatasetFromHistory,
+      deleteDatasetHistoryEntry,
+      clearDatasetHistory,
       dateRange,
       clvAssumptions,
       financialInputs,
@@ -909,9 +1397,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       computedMetrics,
       notifications,
       unreadNotificationCount,
-      markAllNotificationsRead,
-      clearNotifications,
+      markNotificationRead,
+      markAllNotificationsReadSynced,
+      clearAllNotificationsSynced,
       addNotification,
+      requestedGraphPopOut,
       savedScenarios,
       saveScenario,
       renameScenario,

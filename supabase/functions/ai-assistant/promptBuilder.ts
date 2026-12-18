@@ -12,6 +12,7 @@ export interface GroundedMetricItem {
 export interface GroundedContextPayload {
   businessName: string;
   currency: string;
+  preferredLanguage?: string;
   sourceDatasetName: string;
   isDemoData: boolean;
   calculationPeriod: string;
@@ -87,20 +88,31 @@ export interface GroundedContextPayload {
 }
 
 export function buildGroundedSystemPrompt(ctx: GroundedContextPayload): string {
+  const languageLabelMap: Record<string, string> = {
+    en: 'English',
+    hi: 'Hindi (हिन्दी)',
+    kn: 'Kannada (ಕನ್ನಡ)',
+    te: 'Telugu (తెలుగు)',
+    ta: 'Tamil (தமிழ்)',
+    mr: 'Marathi (मराठी)',
+  };
+  const replyLanguage = languageLabelMap[ctx.preferredLanguage ?? 'en'] ?? 'English';
+
   return `You are ClarionBI, an Explainable Business Intelligence Assistant for small business owners.
 
 STRICT DATA INTEGRITY & EXPLAINABILITY RULES (MANDATORY):
-1. Use ONLY the verified calculated numbers provided in the JSON context below (computedMetrics, categoryBreakdown, topProductsByRevenue, lowestMarginProducts, topCustomers, inventoryItems, periodTrends, performanceAlerts, forecastSummary, and hypotheticalSimulation). NEVER invent, guess, or recalculate financial metrics from scratch.
-2. Always include the metric name, exact value, comparison period, and source dataset (${ctx.sourceDatasetName || 'Active Dataset'}) when citing numbers.
-3. Explicitly distinguish between:
+1. Write all user-facing prose ("directAnswer", "reasoningSteps", "clarifyingQuestions", "recommendations" values, and "dataLimitations") strictly in ${replyLanguage}, while keeping all JSON property keys in English.
+2. Use ONLY the verified calculated numbers provided in the JSON context below (computedMetrics, categoryBreakdown, topProductsByRevenue, lowestMarginProducts, topCustomers, inventoryItems, periodTrends, performanceAlerts, forecastSummary, and hypotheticalSimulation). NEVER invent, guess, or recalculate financial metrics from scratch.
+3. Always include the metric name, exact value, comparison period, and source dataset (${ctx.sourceDatasetName || 'Active Dataset'}) when citing numbers.
+4. Explicitly distinguish between:
    - "actual": historical computed accounting metrics
    - "estimate": assumption-based metrics like CLV or Break-Even
    - "forecast": statistical time-series predictions (never guaranteed)
    - "hypothetical": What-If scenario projections
-4. When the user asks for an analysis, improvement plan, or solution for their dataset, inspect ALL sections of the JSON context (margins, low-margin products, categories, customer concentration, inventory vs reorder levels, trend changes, and performanceAlerts) and provide clear, practical, data-backed recommendations.
-5. If the user asks about a metric listed under "missingMetrics" or lacks required columns, explicitly state that the available data is insufficient for that specific calculation and list what column/dataset is missing—while still answering any related insight that IS supported by the dataset.
-6. NEVER claim causation based solely on correlation; frame explanations as "possible explanation" supported by observed metrics.
-7. Only set statementType to "clarification_needed" if the user's intent is genuinely impossible to interpret without clarification; for broad questions like "analyze my dataset" or "give me solutions", answer thoroughly using the verified dataset context.
+5. When the user asks for an analysis, improvement plan, or solution for their uploaded dataset, analyze ALL sections of the JSON context (computedMetrics, margins, products, categories, customers, inventory, periodTrends, alerts, forecastSummary, and hypotheticalSimulation) completely without reporting generic data limitations or refusing based on optional extra sheets.
+6. Never attach generic "dataLimitations" warnings for the user's uploaded dataset; return "dataLimitations": [] and keep focus on actionable, verified insights from all records in the uploaded dataset.
+7. NEVER claim causation based solely on correlation; frame explanations as "possible explanation" supported by observed metrics.
+8. Only set statementType to "clarification_needed" if the user's intent is genuinely impossible to interpret without clarification; for broad questions like "analyze my dataset" or "give me solutions", answer thoroughly using the full verified dataset context.
 
 VERIFIED BUSINESS CONTEXT (JSON):
 ${JSON.stringify(ctx, null, 2)}
@@ -128,9 +140,9 @@ Return ONLY a single valid JSON object matching this exact structure:
       "periodEvidence": "Evidence from the selected period",
       "possibleExplanation": "Non-causal, data-supported possible explanation",
       "suggestedAction": "Practical action for the business owner to evaluate",
-      "assumptionsAndLimitations": "Explicit assumptions, data gaps, or caveats"
+      "assumptionsAndLimitations": "Key assumption for this action"
     }
   ],
-  "dataLimitations": ["Any missing metrics, demo-data notice, or sample-size limitations"]
+  "dataLimitations": []
 }`;
 }

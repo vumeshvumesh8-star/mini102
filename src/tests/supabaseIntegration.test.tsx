@@ -14,8 +14,10 @@ import { DEMO_BUSINESS_DATASETS, DEMO_DATASET } from '@/tests/fixtures/sampleDat
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { AuthContext, type AuthContextValue } from '@/context/useAuth';
 import {
+  clearReportsFromDb,
   ensureUserBusiness,
   fetchBusinessDatasetsFromDb,
+  fetchReportsFromDb,
   persistDatasetToDb,
   recordReportToDb,
   runSupabaseConnectionTest,
@@ -384,6 +386,71 @@ describe('Stage 3: Supabase Connection Test & Database Access', () => {
       mockClient
     );
     expect(insertedTables).toContain('generated_reports');
+  });
+
+  it('sanitizes non-UUID dataset_id and stores/restores EXCEL & PDF export audit logs in Supabase', async () => {
+    const insertedPayloads: Array<Record<string, unknown>> = [];
+    const deletedEqCalls: Array<{ col: string; val: string }> = [];
+
+    const mockClient = {
+      from: vi.fn((table: string) => {
+        if (table !== 'generated_reports') return {};
+        return {
+          insert: vi.fn(async (payload: Record<string, unknown>) => {
+            insertedPayloads.push(payload);
+            return { error: null };
+          }),
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: async () => ({
+                  data: [
+                    {
+                      id: 'rep-1',
+                      report_name: 'sales-report.xls',
+                      export_format: 'csv',
+                      report_scope: 'Sales Analysis — Sheet1',
+                      row_count: 14,
+                      created_at: '2026-12-17T04:00:00Z',
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+          delete: () => ({
+            eq: async (col: string, val: string) => {
+              deletedEqCalls.push({ col, val });
+              return { error: null };
+            },
+          }),
+        };
+      }),
+    } as unknown as SupabaseClient;
+
+    await recordReportToDb(
+      'biz-1',
+      'user-1',
+      'ds-user-local-123',
+      {
+        filename: 'sales-report.xls',
+        format: 'EXCEL',
+        datasetName: 'Sales Analysis — Sheet1',
+        rowCount: 14,
+      },
+      mockClient
+    );
+
+    expect(insertedPayloads[0]?.dataset_id).toBeNull();
+    expect(insertedPayloads[0]?.export_format).toBe('csv');
+
+    const fetched = await fetchReportsFromDb('biz-1', mockClient);
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]?.format).toBe('EXCEL');
+
+    await clearReportsFromDb('biz-1', mockClient);
+    expect(deletedEqCalls).toEqual([{ col: 'business_id', val: 'biz-1' }]);
   });
 });
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Database, RefreshCw, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Database, LogIn, RefreshCw, XCircle } from 'lucide-react';
 import {
   AlertBanner,
   Badge,
@@ -42,10 +43,17 @@ export function SupabaseConnectionCard() {
     report?.overallStatus === 'connected_ready'
       ? 'success'
       : report?.overallStatus === 'connected_unauthenticated'
-        ? 'brand'
+        ? 'success'
         : report?.overallStatus === 'not_configured' || report?.overallStatus === 'schema_missing'
           ? 'warning'
           : 'danger';
+
+  const statusLabel =
+    report?.overallStatus === 'connected_ready'
+      ? 'Connected (Signed In)'
+      : report?.overallStatus === 'connected_unauthenticated'
+        ? 'Connected (Sign In to Sync)'
+        : report?.overallStatus.replace(/_/g, ' ');
 
   return (
     <Card>
@@ -58,7 +66,7 @@ export function SupabaseConnectionCard() {
             </CardTitle>
             {report && (
               <Badge tone={statusTone}>
-                {report.overallStatus.replace(/_/g, ' ')}
+                {statusLabel}
               </Badge>
             )}
           </div>
@@ -93,9 +101,20 @@ export function SupabaseConnectionCard() {
               title={
                 report.overallStatus === 'not_configured'
                   ? 'Supabase Setup Required'
-                  : 'Connection Diagnostic Summary'
+                  : report.overallStatus === 'connected_unauthenticated'
+                    ? 'Supabase Connected — Sign In to Access Private Workspace Data'
+                    : 'Connection Diagnostic Summary'
               }
               description={report.summary}
+              action={
+                report.overallStatus === 'connected_unauthenticated' ? (
+                  <Link to="/login">
+                    <Button variant="primary" size="sm" leftIcon={<LogIn className="h-3.5 w-3.5" />}>
+                      Sign In
+                    </Button>
+                  </Link>
+                ) : undefined
+              }
             />
 
             <ul className="space-y-2">

@@ -12,6 +12,7 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   hidePopOut?: boolean;
   onPopOut?: () => void;
+  compact?: boolean;
 }
 
 /**
@@ -25,6 +26,7 @@ export function PageHeader({
   actions,
   hidePopOut = false,
   onPopOut,
+  compact = false,
 }: PageHeaderProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -47,18 +49,34 @@ export function PageHeader({
   }
 
   return (
-    <div className="mb-6 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
+    <div
+      className={
+        compact
+          ? 'mb-2.5 flex flex-col gap-2 border-b border-slate-200 pb-2.5 sm:flex-row sm:items-center sm:justify-between'
+          : 'mb-6 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between'
+      }
+    >
       <div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+          <h1
+            className={
+              compact
+                ? 'text-lg font-bold tracking-tight text-slate-900 sm:text-xl'
+                : 'text-xl font-bold tracking-tight text-slate-900 sm:text-2xl'
+            }
+          >
             {title}
           </h1>
           {badge}
         </div>
-        <p className="mt-1 text-sm text-slate-600">{description}</p>
+        {description && (
+          <p className={compact ? 'mt-0.5 text-xs text-slate-600' : 'mt-1 text-sm text-slate-600'}>
+            {description}
+          </p>
+        )}
       </div>
       {(actions || (!hidePopOut && !isPopoutWindow)) && (
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {actions}
           {!hidePopOut && !isPopoutWindow && (
             <button

@@ -1,3 +1,5 @@
+import type { LanguageCode } from '@/types/bi';
+
 export type AiStatementType =
   | 'fact'
   | 'estimate'
@@ -85,6 +87,7 @@ export interface GroundedMetricItem {
 export interface GroundedAiContext {
   businessName: string;
   currency: string;
+  preferredLanguage?: LanguageCode;
   sourceDatasetName: string;
   isDemoData: boolean;
   calculationPeriod: string;

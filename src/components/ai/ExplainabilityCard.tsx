@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { Check, Copy, HelpCircle, Info, Lightbulb, ShieldCheck, Square, Volume2 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
+import { getTranslations } from '@/i18n/translations';
 import type { AiStatementType, ExplainableAiResponse } from '@/types/ai';
+import type { LanguageCode } from '@/types/bi';
 
 export interface ExplainabilityCardProps {
   payload: ExplainableAiResponse;
   onSelectClarification?: (question: string) => void;
   isSpeaking?: boolean;
   onToggleSpeak?: () => void;
+  language?: LanguageCode;
 }
 
 const STATEMENT_BADGE: Record<AiStatementType, { label: string; tone: 'brand' | 'warning' | 'success' | 'neutral' }> = {
@@ -51,8 +54,10 @@ export function ExplainabilityCard({
   onSelectClarification,
   isSpeaking = false,
   onToggleSpeak,
+  language = 'en',
 }: ExplainabilityCardProps) {
   const [copied, setCopied] = useState(false);
+  const t = getTranslations(language);
   const badgeInfo = STATEMENT_BADGE[payload.statementType];
 
   async function handleCopy() {
@@ -92,7 +97,7 @@ export function ExplainabilityCard({
                 )
               }
             >
-              {isSpeaking ? 'Stop Voice' : 'Listen'}
+              {isSpeaking ? t.aiPanel.stopVoiceBtn : t.aiPanel.listenBtn}
             </Button>
           )}
           <Button
@@ -218,12 +223,6 @@ export function ExplainabilityCard({
         </div>
       )}
 
-      {/* Data Limitations */}
-      {payload.dataLimitations.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-          <strong>Data Limitations:</strong> {payload.dataLimitations.join(' • ')}
-        </div>
-      )}
     </div>
   );
 }

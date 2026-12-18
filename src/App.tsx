@@ -43,6 +43,9 @@ const CalculationDocsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const HistoryPage = lazy(() =>
+  import('@/pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
 
 function RouteLoadingFallback() {
   return (
@@ -97,6 +100,7 @@ export function App() {
                   <Route path="/reports" element={<ReportsPage />} />
                   <Route path="/calculations" element={<CalculationDocsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/history" element={<HistoryPage />} />
                 </Route>
 
                 {/* Fallback 404 route */}

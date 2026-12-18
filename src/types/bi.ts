@@ -100,6 +100,21 @@ export interface DatasetInfo {
   validationSummary: ValidationSummary;
 }
 
+export interface DatasetHistoryEntry {
+  historyId: string;
+  datasetId: string;
+  name: string;
+  filename: string;
+  datasetType: DatasetCategory;
+  uploadedAt: string;
+  rowCount: number;
+  rejectedRows: number;
+  dateRangeStart: string | null;
+  dateRangeEnd: string | null;
+  status: 'active' | 'archived';
+  snapshot: DatasetInfo;
+}
+
 export type DateRangePreset = 'all' | '30d' | '90d' | '6m' | 'ytd' | 'custom';
 
 export interface DateRangeFilter {
@@ -110,9 +125,9 @@ export interface DateRangeFilter {
 
 export type CurrencyCode = 'USD' | 'INR' | 'EUR' | 'GBP';
 
-export type LanguageCode = 'en' | 'hi' | 'kn' | 'ta' | 'te' | 'es' | 'fr';
+export type LanguageCode = 'en' | 'hi' | 'kn' | 'te' | 'ta' | 'mr';
 
-export type ThemeMode = 'dark' | 'light' | 'ocean' | 'emerald' | 'sunset';
+export type ThemeMode = 'light' | 'dark';
 
 export type DateFormatOption =
   | 'YYYY-MM-DD'
@@ -352,12 +367,15 @@ export interface NotificationItem {
   timestamp: string;
   read: boolean;
   tone: 'info' | 'success' | 'warning';
+  category?: 'graph' | 'performance' | 'dataset' | 'report' | 'system';
+  actionPath?: string;
+  graphId?: string;
 }
 
 export interface ExportLogItem {
   id: string;
   filename: string;
-  format: 'CSV' | 'PDF';
+  format: 'CSV' | 'PDF' | 'EXCEL';
   datasetName: string;
   createdAt: string;
   rowCount: number;

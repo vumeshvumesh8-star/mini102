@@ -320,13 +320,31 @@ export function buildDeterministicMetricLookup(
       arr.findIndex((other) => other.label === entry.label && other.value === entry.value) === idx
   );
 
+  const lang = context.preferredLanguage ?? 'en';
+  const summaryIntroByLang: Record<string, string> = {
+    en: `Verified calculations from "${context.sourceDatasetName}" (${context.calculationPeriod})`,
+    hi: `"${context.sourceDatasetName}" (${context.calculationPeriod}) से सत्यापित गणनाएँ`,
+    kn: `"${context.sourceDatasetName}" (${context.calculationPeriod}) ನಿಂದ ಪರಿಶೀಲಿಸಿದ ಲೆಕ್ಕಾಚಾರಗಳು`,
+    te: `"${context.sourceDatasetName}" (${context.calculationPeriod}) నుండి ధృవీకరించిన గణాంకాలు`,
+    ta: `"${context.sourceDatasetName}" (${context.calculationPeriod}) இலிருந்து சரிபார்க்கப்பட்ட கணக்கீடுகள்`,
+    mr: `"${context.sourceDatasetName}" (${context.calculationPeriod}) मधील पडताळलेली मोजमापे`,
+  };
+  const emptyIntroByLang: Record<string, string> = {
+    en: `No computed metrics are currently available in "${context.sourceDatasetName}".`,
+    hi: `"${context.sourceDatasetName}" में अभी कोई गणना किए गए मेट्रिक्स उपलब्ध नहीं हैं।`,
+    kn: `"${context.sourceDatasetName}" ನಲ್ಲಿ ಪ್ರಸ್ತುತ ಯಾವುದೇ ಲೆಕ್ಕಹಾಕಿದ ಮೆಟ್ರಿಕ್‌ಗಳು ಲಭ್ಯವಿಲ್ಲ.`,
+    te: `"${context.sourceDatasetName}" లో ప్రస్తుతం గణించిన మెట్రిక్స్ అందుబాటులో లేవు.`,
+    ta: `"${context.sourceDatasetName}" இல் தற்போது கணக்கிடப்பட்ட அளவீடுகள் இல்லை.`,
+    mr: `"${context.sourceDatasetName}" मध्ये सध्या कोणतीही मोजलेली मेट्रिक्स उपलब्ध नाहीत.`,
+  };
+
   const summary =
     deduped.length > 0
-      ? `Verified calculations from "${context.sourceDatasetName}" (${context.calculationPeriod}): ${deduped
+      ? `${summaryIntroByLang[lang] ?? summaryIntroByLang.en}: ${deduped
           .slice(0, 2)
           .map((e) => `${e.label} = ${e.value}`)
           .join(' • ')}.`
-      : `No computed metrics are currently available in "${context.sourceDatasetName}".`;
+      : emptyIntroByLang[lang] ?? emptyIntroByLang.en;
 
   return {
     summary,

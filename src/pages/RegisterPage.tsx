@@ -6,6 +6,8 @@ import { AuthLayout } from '@/components/layout';
 import { AlertBanner, Button, Input } from '@/components/ui';
 import { envConfig } from '@/config/env';
 import { useAuth } from '@/context/useAuth';
+import { useOptionalWorkspace } from '@/context/useWorkspace';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
 
 const registerSchema = z
   .object({
@@ -31,6 +33,8 @@ export function RegisterPage() {
   const location = useLocation();
   const prefill = (location.state as RegisterPrefillState | null) ?? {};
   const { signUp, isSupabaseConfigured, enterLocalPreview } = useAuth();
+  const workspace = useOptionalWorkspace();
+  const ft = getFeatureTranslations(workspace?.workspacePreferences.language ?? 'en').register;
 
   const [businessName, setBusinessName] = useState('');
   const [email, setEmail] = useState(prefill.email ?? '');
@@ -96,8 +100,8 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      title="Create your business account"
-      subtitle="Set up a private workspace protected by Supabase Auth and Row Level Security."
+      title={ft.title}
+      subtitle={ft.subtitle}
     >
       {!isSupabaseConfigured && (
         <AlertBanner
@@ -147,7 +151,7 @@ export function RegisterPage() {
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
         <Input
-          label="Business Name"
+          label={ft.businessNameLabel}
           type="text"
           name="businessName"
           placeholder="Northstar Retail Co."
@@ -159,7 +163,7 @@ export function RegisterPage() {
         />
 
         <Input
-          label="Work Email"
+          label={ft.workEmailLabel}
           type="email"
           name="email"
           autoComplete="email"
@@ -172,7 +176,7 @@ export function RegisterPage() {
         />
 
         <Input
-          label="Password"
+          label={ft.passwordLabel}
           type="password"
           name="password"
           autoComplete="new-password"
@@ -185,7 +189,7 @@ export function RegisterPage() {
         />
 
         <Input
-          label="Confirm Password"
+          label={ft.confirmPasswordLabel}
           type="password"
           name="confirmPassword"
           autoComplete="new-password"
@@ -204,14 +208,14 @@ export function RegisterPage() {
           isLoading={isSubmitting}
           disabled={!isSupabaseConfigured}
         >
-          Create Account
+          {ft.createAccountBtn}
         </Button>
       </form>
 
       <p className="mt-5 text-center text-sm text-slate-600">
-        Already registered?{' '}
+        {ft.alreadyRegistered}{' '}
         <Link to="/login" className="font-semibold text-[var(--bi-brand-primary)] hover:underline">
-          Sign in
+          {ft.signInLink}
         </Link>
       </p>
     </AuthLayout>

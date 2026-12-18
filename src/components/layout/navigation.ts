@@ -2,8 +2,8 @@ import {
   Activity,
   BarChart3,
   BookOpen,
-  Database,
   FileSpreadsheet,
+  History,
   LayoutDashboard,
   Settings,
   SlidersHorizontal,
@@ -16,12 +16,6 @@ export const APP_NAV_ITEMS: NavItem[] = [
     label: 'Dashboard',
     path: '/dashboard',
     icon: LayoutDashboard,
-    section: 'core',
-  },
-  {
-    label: 'Upload Data Sheet',
-    path: '/data-upload',
-    icon: Database,
     section: 'core',
   },
   {
@@ -64,6 +58,12 @@ export const APP_NAV_ITEMS: NavItem[] = [
     label: 'Settings',
     path: '/settings',
     icon: Settings,
+    section: 'system',
+  },
+  {
+    label: 'History',
+    path: '/history',
+    icon: History,
     section: 'system',
   },
 ];

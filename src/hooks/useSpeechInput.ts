@@ -38,10 +38,9 @@ const SPEECH_LOCALE_MAP: Record<LanguageCode, string> = {
   en: 'en-US',
   hi: 'hi-IN',
   kn: 'kn-IN',
-  ta: 'ta-IN',
   te: 'te-IN',
-  es: 'es-ES',
-  fr: 'fr-FR',
+  ta: 'ta-IN',
+  mr: 'mr-IN',
 };
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {

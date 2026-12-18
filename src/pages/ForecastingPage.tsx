@@ -10,14 +10,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Info, TrendingUp } from 'lucide-react';
+import { Sparkles, TrendingUp } from 'lucide-react';
 import {
   generateStage8Forecast,
   type BacktestComparisonRow,
-  type ForecastModelId,
   type ForecastTarget,
   type FutureForecastRow,
-  type ModelAccuracySummary,
+  type Stage8ForecastReport,
 } from '@/analytics/forecastEngine';
 import { EmptyDatasetState } from '@/components/dashboard/EmptyDatasetState';
 import { PageHeader } from '@/components/layout';
@@ -31,12 +30,48 @@ import {
   CardTitle,
   DataTable,
   FeaturePopOutModal,
-  PopOutButton,
-  Select,
+  FrameTabs,
   type TableColumn,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
+import { getChartSeriesLabels } from '@/i18n/metricTranslations';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
+import type { BusinessRecord, DatasetInfo } from '@/types/bi';
+
+const AUTO_FORECAST_TARGETS: ForecastTarget[] = [
+  'revenue',
+  'gross_profit',
+  'net_profit',
+  'sales_units',
+];
+
+function detectAutoHorizonMonths(
+  datasets: DatasetInfo[],
+  records: BusinessRecord[]
+): 3 | 4 | 6 | 9 | 12 {
+  const distinctMonths = new Set<string>();
+  for (const r of records) {
+    if (r.record_date && r.record_date.length >= 7) {
+      distinctMonths.add(r.record_date.slice(0, 7));
+    }
+  }
+  for (const ds of datasets) {
+    for (const row of ds.importedRows) {
+      const rawDate = row.record_date;
+      if (typeof rawDate === 'string' && rawDate.length >= 7) {
+        distinctMonths.add(rawDate.slice(0, 7));
+      }
+    }
+  }
+
+  const monthCount = distinctMonths.size;
+  if (monthCount < 6) return 3;
+  if (monthCount < 9) return 4;
+  if (monthCount < 14) return 6;
+  if (monthCount < 24) return 9;
+  return 12;
+}
 
 export function ForecastingPage() {
   const {
@@ -44,50 +79,41 @@ export function ForecastingPage() {
     dateRange,
     filteredRecords,
     businessProfile,
+    workspacePreferences,
   } = useWorkspace();
+  const ft = getFeatureTranslations(workspacePreferences.language).forecasting;
+  const charts = getChartSeriesLabels(workspacePreferences.language);
 
-  const [target, setTarget] = useState<ForecastTarget>('revenue');
-  const [selectedProduct, setSelectedProduct] = useState<string>('');
-  const [modelId, setModelId] = useState<ForecastModelId>('auto');
-  const [horizon, setHorizon] = useState<string>('6');
   const [historyTableMode, setHistoryTableMode] = useState<'backtest' | 'all_history'>('backtest');
-  const [popOutSection, setPopOutSection] = useState<'chart' | 'accuracy' | 'future' | null>(null);
+  const [activeTab, setActiveTab] = useState<'chart' | 'future'>('chart');
+  const [popOutSection, setPopOutSection] = useState<'chart' | 'future' | null>(null);
 
   const currency = businessProfile.currency;
 
-  const availableProducts = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of filteredRecords) {
-      if (r.product_name?.trim()) set.add(r.product_name.trim());
-    }
-    return Array.from(set).sort();
-  }, [filteredRecords]);
+  const autoHorizon = useMemo(
+    () => detectAutoHorizonMonths(activeAnalysisDatasets, filteredRecords),
+    [activeAnalysisDatasets, filteredRecords]
+  );
 
-  const effectiveProduct =
-    selectedProduct && availableProducts.includes(selectedProduct)
-      ? selectedProduct
-      : availableProducts[0] ?? '';
-
-  const report = useMemo(
-    () =>
-      generateStage8Forecast(
+  const report: Stage8ForecastReport = useMemo(() => {
+    let fallbackReport: Stage8ForecastReport | null = null;
+    for (const candidateTarget of AUTO_FORECAST_TARGETS) {
+      const candidate = generateStage8Forecast(
         activeAnalysisDatasets,
         dateRange,
-        target,
-        Number(horizon),
-        modelId,
-        target === 'product_sales' ? effectiveProduct : undefined,
+        candidateTarget,
+        autoHorizon,
+        'auto',
+        undefined,
         false
-      ),
-    [
-      activeAnalysisDatasets,
-      dateRange,
-      target,
-      horizon,
-      modelId,
-      effectiveProduct,
-    ]
-  );
+      );
+      if (!fallbackReport) fallbackReport = candidate;
+      if (candidate.isReady) {
+        return candidate;
+      }
+    }
+    return fallbackReport!;
+  }, [activeAnalysisDatasets, dateRange, autoHorizon]);
 
   const formatTargetValue = (val: number | null) => {
     if (val === null || !Number.isFinite(val)) return 'N/A';
@@ -95,37 +121,6 @@ export function ForecastingPage() {
       ? formatCurrency(val, currency)
       : formatNumber(val, 1);
   };
-
-  const accuracyColumns: TableColumn<ModelAccuracySummary>[] = [
-    {
-      key: 'model',
-      header: 'Forecasting Method',
-      sortValue: (r) => r.modelName,
-      render: (r) => (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-slate-900">{r.modelName}</span>
-          {r.isBaseline && <Badge tone="neutral">Baseline</Badge>}
-          {r.isSelected && <Badge tone="brand">Active Model</Badge>}
-        </div>
-      ),
-    },
-    {
-      key: 'mae',
-      header: 'Holdout MAE',
-      align: 'right',
-      sortValue: (r) => r.mae,
-      render: (r) => formatTargetValue(r.mae),
-    },
-    {
-      key: 'rmse',
-      header: 'Holdout RMSE',
-      align: 'right',
-      sortValue: (r) => r.rmse,
-      render: (r) => (
-        <span className="font-semibold text-slate-900">{formatTargetValue(r.rmse)}</span>
-      ),
-    },
-  ];
 
   const backtestColumns: TableColumn<BacktestComparisonRow>[] = [
     {
@@ -200,442 +195,319 @@ export function ForecastingPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Predictive Business Analytics"
-        description="Chronological train/test forecasting with baseline accuracy benchmarking (MAE, RMSE) and prediction intervals."
-        badge={
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="warning">Estimates Only — Not Guaranteed</Badge>
-          </div>
-        }
-      />
+    <div
+      data-testid="forecasting-no-scroll-shell"
+      className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:overflow-hidden"
+    >
+      <div className="shrink-0">
+        <PageHeader
+          compact
+          title={ft.title}
+          description=""
+          hidePopOut
+        />
+      </div>
 
       {activeAnalysisDatasets.length === 0 ? (
-        <EmptyDatasetState />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyDatasetState />
+        </div>
       ) : (
         <>
-          {/* Controls */}
-          <Card padding="sm">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Select
-                label="Forecast Target"
-                value={target}
-                onChange={(e) => setTarget(e.target.value as ForecastTarget)}
-                options={[
-                  { label: 'Monthly Revenue', value: 'revenue' },
-                  { label: 'Monthly Sales Volume (Units)', value: 'sales_units' },
-                  { label: 'Gross Profit Trend', value: 'gross_profit' },
-                  { label: 'Net Profit Trend', value: 'net_profit' },
-                  { label: 'Product-Level Sales', value: 'product_sales' },
-                ]}
-              />
+          {/* Compact Auto-Detection Summary (Target, Model & Horizon) */}
+          <Card padding="sm" className="shrink-0">
+            <div className="grid items-center gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <p className="text-[11px] font-medium text-slate-500">{ft.targetLabel}</p>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-bold text-slate-900">
+                    {report.targetLabel}
+                  </span>
+                  <Badge tone="brand">Auto-Detected</Badge>
+                </div>
+              </div>
 
-              {target === 'product_sales' && (
-                <Select
-                  label="Select Product"
-                  value={effectiveProduct}
-                  onChange={(e) => setSelectedProduct(e.target.value)}
-                  options={
-                    availableProducts.length === 0
-                      ? [{ label: 'No products available', value: '' }]
-                      : availableProducts.map((p) => ({ label: p, value: p }))
-                  }
-                />
-              )}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <p className="text-[11px] font-medium text-slate-500">{ft.modelLabel}</p>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-bold text-slate-900">
+                    {report.modelLabel}
+                  </span>
+                  <Badge tone="success">
+                    <Sparkles className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                    Auto
+                  </Badge>
+                </div>
+              </div>
 
-              <Select
-                label="Forecasting Model"
-                value={modelId}
-                onChange={(e) => setModelId(e.target.value as ForecastModelId)}
-                options={[
-                  { label: 'Auto (Lowest Test RMSE)', value: 'auto' },
-                  { label: 'OLS Linear Trend Regression', value: 'ols_linear' },
-                  { label: "Holt's Exponential Smoothing", value: 'holt_linear' },
-                  { label: '3-Month Moving Average (Baseline)', value: 'moving_average' },
-                  { label: 'Naive Last-Period (Baseline)', value: 'naive_last' },
-                ]}
-              />
-
-              <Select
-                label="Forecast Horizon"
-                value={horizon}
-                onChange={(e) => setHorizon(e.target.value)}
-                options={[
-                  { label: 'Next 3 Months', value: '3' },
-                  { label: 'Next 4 Months', value: '4' },
-                  { label: 'Next 6 Months', value: '6' },
-                  { label: 'Next 9 Months', value: '9' },
-                  { label: 'Next 12 Months', value: '12' },
-                ]}
-              />
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <p className="text-[11px] font-medium text-slate-500">{ft.horizonLabel}</p>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-bold text-slate-900">
+                    Next {autoHorizon} Months
+                  </span>
+                  <Badge tone="brand">Auto-Detected</Badge>
+                </div>
+              </div>
             </div>
           </Card>
 
           {!report.isReady ? (
             <AlertBanner
               tone="warning"
-              title="Forecasting Disabled — Insufficient or Unsuitable Data"
+              title={ft.disabledTitle}
               description={report.blockedReason}
             />
           ) : (
-            <>
-              <AlertBanner
-                tone="info"
-                title="Forecast Estimate Notice"
-                description={report.estimateDisclaimer}
+            <div className="flex min-h-0 flex-1 flex-col gap-2 lg:overflow-hidden">
+              <FrameTabs
+                ariaLabel="Forecasting workspace categories"
+                activeTab={activeTab}
+                onChange={setActiveTab}
+                tabs={[
+                  { id: 'chart', label: `${ft.chartTitle}` },
+                  { id: 'future', label: `Future Estimates (${autoHorizon}m)` },
+                ]}
               />
 
-              {report.missingPeriods.length > 0 && (
-                <AlertBanner
-                  tone="warning"
-                  title={`Missing Calendar Periods Detected (${report.missingPeriods.length} gap month(s))`}
-                  description={`Missing months: ${report.missingPeriods.join(', ')}. Forecasts should be interpreted cautiously when historical months are skipped.`}
-                />
+              {activeTab === 'chart' && (
+                <div className="flex min-h-0 flex-1 flex-col gap-2 lg:overflow-hidden">
+                  <div className="grid shrink-0 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+                    <Card padding="sm" className="p-2.5">
+                      <p className="text-[11px] font-medium text-slate-500">Model Used</p>
+                      <p className="mt-0.5 truncate text-xs font-bold text-slate-900">{report.modelLabel}</p>
+                      <div className="mt-1">
+                        <Badge tone={report.accuracy?.beatsBaseline ? 'success' : 'neutral'}>
+                          {report.accuracy?.beatsBaseline ? 'Beats Baseline RMSE' : 'Baseline Selected'}
+                        </Badge>
+                      </div>
+                    </Card>
+                    <Card padding="sm" className="p-2.5">
+                      <p className="text-[11px] font-medium text-slate-500">Data Period Used</p>
+                      <p className="mt-0.5 truncate text-xs font-bold text-slate-900">{report.dataPeriodUsed}</p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        Train: {report.trainCount} mo • Test: {report.testCount} mo
+                      </p>
+                    </Card>
+                    <Card padding="sm" className="p-2.5">
+                      <p className="text-[11px] font-medium text-slate-500">Holdout Accuracy (Model)</p>
+                      <p className="mt-0.5 text-xs font-bold text-slate-900">
+                        MAE: {formatTargetValue(report.accuracy?.modelMae ?? null)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        RMSE: {formatTargetValue(report.accuracy?.modelRmse ?? null)}
+                      </p>
+                    </Card>
+                    <Card padding="sm" className="p-2.5">
+                      <p className="text-[11px] font-medium text-slate-500">Baseline Accuracy (3-Mo MA)</p>
+                      <p className="mt-0.5 text-xs font-bold text-slate-900">
+                        MAE: {formatTargetValue(report.accuracy?.baselineMae ?? null)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        RMSE: {formatTargetValue(report.accuracy?.baselineRmse ?? null)}
+                      </p>
+                    </Card>
+                  </div>
+
+                  <Card padding="sm" className="flex min-h-0 flex-1 flex-col">
+                    <CardHeader className="mb-1 shrink-0">
+                      <div>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                          <TrendingUp className="h-4 w-4 text-[var(--bi-brand-primary)]" />
+                          {ft.chartTitle} — {report.targetLabel}
+                        </CardTitle>
+                        <CardDescription className="text-[11px]">
+                          {charts.historicalActual} • {charts.baselineMa} • {charts.modelEstimate}
+                        </CardDescription>
+                      </div>
+                    </CardHeader>
+                    <CardContent
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setPopOutSection('chart')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setPopOutSection('chart');
+                        }
+                      }}
+                      aria-label={`Open full-size ${ft.chartTitle}`}
+                      className="min-h-[200px] flex-1 cursor-pointer rounded-xl transition-all hover:ring-2 hover:ring-[var(--bi-brand-primary)]/30"
+                    >
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart data={report.chartPoints}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+                          <YAxis
+                            tick={{ fontSize: 11, fill: '#64748b' }}
+                            tickFormatter={(v: number) =>
+                              report.unit === 'currency'
+                                ? formatCurrency(v, currency, true)
+                                : formatNumber(v)
+                            }
+                          />
+                          <Tooltip
+                            formatter={(val) =>
+                              typeof val === 'number' ? formatTargetValue(val) : String(val)
+                            }
+                          />
+                          <Legend wrapperStyle={{ fontSize: '11px' }} />
+                          <Area type="monotone" dataKey="upperBound" name={charts.upperInterval} stroke="none" fill="#dbeafe" fillOpacity={0.65} />
+                          <Area type="monotone" dataKey="lowerBound" name={charts.lowerInterval} stroke="none" fill="#ffffff" fillOpacity={1} />
+                          <Line type="monotone" dataKey="actual" name={charts.historicalActual} stroke="#0f172a" strokeWidth={2.5} />
+                          <Line type="monotone" dataKey="baselinePredicted" name={charts.baselineMa} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth={2} />
+                          <Line type="monotone" dataKey="predicted" name={charts.modelEstimate} stroke="#254de4" strokeDasharray="6 4" strokeWidth={2.5} />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </CardContent>
+                  </Card>
+                </div>
               )}
 
-              {/* Metadata & Accuracy Cards */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Card padding="sm">
-                  <p className="text-xs font-medium text-slate-500">Model Used</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">{report.modelLabel}</p>
-                  <div className="mt-2">
-                    <Badge tone={report.accuracy?.beatsBaseline ? 'success' : 'neutral'}>
-                      {report.accuracy?.beatsBaseline
-                        ? 'Beats Baseline RMSE'
-                        : 'Matches / Baseline Selected'}
-                    </Badge>
-                  </div>
-                </Card>
-
-                <Card padding="sm">
-                  <p className="text-xs font-medium text-slate-500">Data Period Used</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">{report.dataPeriodUsed}</p>
-                  <p className="mt-2 text-[11px] text-slate-500">
-                    Train: {report.trainCount} mo ({report.trainPeriodRange}) • Test: {report.testCount} mo
-                  </p>
-                </Card>
-
-                <Card padding="sm">
-                  <p className="text-xs font-medium text-slate-500">Holdout Accuracy (Model)</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">
-                    MAE: {formatTargetValue(report.accuracy?.modelMae ?? null)}
-                  </p>
-                  <p className="mt-2 text-xs text-slate-600">
-                    RMSE: {formatTargetValue(report.accuracy?.modelRmse ?? null)}
-                  </p>
-                </Card>
-
-                <Card padding="sm">
-                  <p className="text-xs font-medium text-slate-500">Baseline Accuracy (3-Mo MA)</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">
-                    MAE: {formatTargetValue(report.accuracy?.baselineMae ?? null)}
-                  </p>
-                  <p className="mt-2 text-xs text-slate-600">
-                    RMSE: {formatTargetValue(report.accuracy?.baselineRmse ?? null)}
-                  </p>
-                </Card>
-              </div>
-
-              {/* Historical vs Predicted + Prediction Interval Chart */}
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle className="flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-[var(--bi-brand-primary)]" />
-                      {report.targetLabel} — Historical vs. Predicted Estimate
-                    </CardTitle>
-                    <CardDescription>
-                      Actual observations, chronological backtest &amp; future estimates, 3-month baseline, and 95% prediction interval
-                    </CardDescription>
-                  </div>
-                  <PopOutButton
-                    iconOnly
-                    onClick={() => setPopOutSection('chart')}
-                    ariaLabel="Pop out Forecast Chart"
-                  />
-                </CardHeader>
-                <CardContent className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={report.chartPoints}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748b' }}
-                        tickFormatter={(v: number) =>
-                          report.unit === 'currency'
-                            ? formatCurrency(v, currency, true)
-                            : formatNumber(v)
-                        }
-                      />
-                      <Tooltip
-                        formatter={(val) =>
-                          typeof val === 'number' ? formatTargetValue(val) : String(val)
-                        }
-                      />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Area
-                        type="monotone"
-                        dataKey="upperBound"
-                        name="95% Upper Interval"
-                        stroke="none"
-                        fill="#dbeafe"
-                        fillOpacity={0.65}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="lowerBound"
-                        name="95% Lower Interval"
-                        stroke="none"
-                        fill="#ffffff"
-                        fillOpacity={1}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="actual"
-                        name="Historical Actual"
-                        stroke="#0f172a"
-                        strokeWidth={2.5}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="baselinePredicted"
-                        name="Baseline (3-Mo MA)"
-                        stroke="#94a3b8"
-                        strokeDasharray="3 3"
-                        strokeWidth={2}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="predicted"
-                        name="Model Estimate"
-                        stroke="#254de4"
-                        strokeDasharray="6 4"
-                        strokeWidth={2.5}
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
-
-              {/* Model Comparison & Limitations */}
-              <div className="grid gap-6 lg:grid-cols-3">
-                <Card className="lg:col-span-2">
-                  <CardHeader>
-                    <div>
-                      <CardTitle>Model vs. Baseline Accuracy Evaluation</CardTitle>
-                      <CardDescription>
-                        Evaluated chronologically on holdout test window ({report.testPeriodRange})
-                      </CardDescription>
-                    </div>
-                    <PopOutButton
-                      iconOnly
-                      onClick={() => setPopOutSection('accuracy')}
-                      ariaLabel="Pop out Model Accuracy Evaluation"
-                    />
-                  </CardHeader>
-                  <CardContent>
-                    <DataTable
-                      columns={accuracyColumns}
-                      data={report.modelComparisons}
-                      rowKey={(r) => r.modelId}
-                    />
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <div>
-                      <CardTitle className="flex items-center gap-2">
-                        <Info className="h-4 w-4 text-amber-600" />
-                        Forecast Limitations
-                      </CardTitle>
-                      <CardDescription>Important caveats and model scope</CardDescription>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2 text-xs text-slate-700">
-                      {report.limitations.map((lim, idx) => (
-                        <li
-                          key={`lim-${idx}`}
-                          className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
+              {activeTab === 'future' && (
+                <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2 lg:overflow-hidden">
+                  <Card padding="sm" className="flex min-h-0 flex-col">
+                    <CardHeader className="mb-2 shrink-0">
+                      <div>
+                        <CardTitle>
+                          {historyTableMode === 'backtest' ? 'Holdout Test Window' : 'Historical Values'}
+                        </CardTitle>
+                        <CardDescription>
+                          {historyTableMode === 'backtest' ? report.testPeriodRange : report.dataPeriodUsed}
+                        </CardDescription>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setHistoryTableMode('backtest')}
+                          className={[
+                            'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium',
+                            historyTableMode === 'backtest'
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                          ].join(' ')}
                         >
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                          <span>{lim}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              </div>
+                          Test Split
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHistoryTableMode('all_history')}
+                          className={[
+                            'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium',
+                            historyTableMode === 'all_history'
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                          ].join(' ')}
+                        >
+                          All History
+                        </button>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="min-h-0 flex-1 overflow-hidden">
+                      {historyTableMode === 'backtest' ? (
+                        <DataTable columns={backtestColumns} data={report.backtestRows.slice(0, 8)} rowKey={(r) => r.period} />
+                      ) : (
+                        <DataTable
+                          columns={[
+                            {
+                              key: 'period',
+                              header: 'Month',
+                              sortValue: (r) => r.period,
+                              render: (r) => <span className="font-semibold text-slate-900">{r.label}</span>,
+                            },
+                            {
+                              key: 'actual',
+                              header: 'Historical Actual',
+                              align: 'right',
+                              sortValue: (r) => r.actual ?? 0,
+                              render: (r) => formatTargetValue(r.actual),
+                            },
+                            {
+                              key: 'fitted',
+                              header: 'Model Fitted',
+                              align: 'right',
+                              render: (r) => formatTargetValue(r.predicted),
+                            },
+                          ]}
+                          data={report.chartPoints.filter((p) => p.actual !== null).slice(-8)}
+                          rowKey={(r) => r.period}
+                        />
+                      )}
+                    </CardContent>
+                  </Card>
 
-              {/* Backtest & Future Forecasts Tables */}
-              <div className="grid gap-6 lg:grid-cols-2">
-                <Card>
-                  <CardHeader>
-                    <div>
-                      <CardTitle>
-                        {historyTableMode === 'backtest'
-                          ? 'Historical vs. Predicted (Holdout Test Window)'
-                          : 'Historical Monthly Values'}
-                      </CardTitle>
-                      <CardDescription>
-                        {historyTableMode === 'backtest'
-                          ? `Chronological test slice: ${report.testPeriodRange}`
-                          : `Full observed period: ${report.dataPeriodUsed}`}
-                      </CardDescription>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setHistoryTableMode('backtest')}
-                        className={[
-                          'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium',
-                          historyTableMode === 'backtest'
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                        ].join(' ')}
+                  <Card padding="sm" className="flex min-h-0 flex-col">
+                    <CardHeader className="mb-2 shrink-0">
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setPopOutSection('future')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setPopOutSection('future');
+                          }
+                        }}
+                        aria-label={`Open full-size Future Forecast Estimates`}
+                        className="cursor-pointer rounded-lg p-1 transition-colors hover:bg-slate-50"
                       >
-                        Test Split
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryTableMode('all_history')}
-                        className={[
-                          'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium',
-                          historyTableMode === 'all_history'
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                        ].join(' ')}
-                      >
-                        All History
-                      </button>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    {historyTableMode === 'backtest' ? (
-                      <DataTable
-                        columns={backtestColumns}
-                        data={report.backtestRows}
-                        rowKey={(r) => r.period}
-                      />
-                    ) : (
-                      <DataTable
-                        columns={[
-                          {
-                            key: 'period',
-                            header: 'Month',
-                            sortValue: (r) => r.period,
-                            render: (r) => <span className="font-semibold text-slate-900">{r.label}</span>,
-                          },
-                          {
-                            key: 'actual',
-                            header: 'Historical Actual',
-                            align: 'right',
-                            sortValue: (r) => r.actual ?? 0,
-                            render: (r) => formatTargetValue(r.actual),
-                          },
-                          {
-                            key: 'fitted',
-                            header: 'Model Fitted',
-                            align: 'right',
-                            render: (r) => formatTargetValue(r.predicted),
-                          },
-                        ]}
-                        data={report.chartPoints.filter((p) => p.actual !== null)}
-                        rowKey={(r) => r.period}
-                      />
-                    )}
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <div>
-                      <CardTitle>Future Forecast Estimates ({horizon} Months)</CardTitle>
-                      <CardDescription>
-                        Predicted estimates with 95% intervals where supported
-                      </CardDescription>
-                    </div>
-                    <PopOutButton
-                      iconOnly
-                      onClick={() => setPopOutSection('future')}
-                      ariaLabel="Pop out Future Forecast Estimates"
-                    />
-                  </CardHeader>
-                  <CardContent>
-                    <DataTable
-                      columns={futureColumns}
-                      data={report.futureRows}
-                      rowKey={(r) => r.period}
-                    />
-                  </CardContent>
-                </Card>
-              </div>
-            </>
+                        <CardTitle>Future Forecast Estimates ({autoHorizon} Months)</CardTitle>
+                        <CardDescription>Predicted estimates with 95% intervals where supported</CardDescription>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="min-h-0 flex-1 overflow-hidden">
+                      <DataTable columns={futureColumns} data={report.futureRows.slice(0, 8)} rowKey={(r) => r.period} />
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+            </div>
           )}
         </>
       )}
 
-      {report && (
-        <FeaturePopOutModal
-          isOpen={popOutSection !== null}
-          onClose={() => setPopOutSection(null)}
-          title={
-            popOutSection === 'chart'
-              ? `${report.targetLabel} — Historical vs. Predicted Estimate`
-              : popOutSection === 'accuracy'
-                ? 'Model vs. Baseline Accuracy Evaluation'
-                : `Future Forecast Estimates (${horizon} Months)`
-          }
-          description={report.dataPeriodUsed}
-          popoutPath="/forecasting"
-        >
-          {popOutSection === 'chart' && (
-            <div className="h-[62vh] min-h-[380px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={report.chartPoints}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: '#64748b' }}
-                    tickFormatter={(v: number) =>
-                      report.unit === 'currency'
-                        ? formatCurrency(v, currency, true)
-                        : formatNumber(v)
-                    }
-                  />
-                  <Tooltip
-                    formatter={(val) =>
-                      typeof val === 'number' ? formatTargetValue(val) : String(val)
-                    }
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Area type="monotone" dataKey="upperBound" name="95% Upper Interval" stroke="none" fill="#dbeafe" fillOpacity={0.65} />
-                  <Area type="monotone" dataKey="lowerBound" name="95% Lower Interval" stroke="none" fill="#ffffff" fillOpacity={1} />
-                  <Line type="monotone" dataKey="actual" name="Historical Actual" stroke="#0f172a" strokeWidth={2.5} />
-                  <Line type="monotone" dataKey="baselinePredicted" name="Baseline (3-Mo MA)" stroke="#94a3b8" strokeDasharray="3 3" strokeWidth={2} />
-                  <Line type="monotone" dataKey="predicted" name="Model Estimate" stroke="#254de4" strokeDasharray="6 4" strokeWidth={2.5} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-          {popOutSection === 'accuracy' && (
-            <DataTable
-              columns={accuracyColumns}
-              data={report.modelComparisons}
-              rowKey={(r) => `pop-${r.modelId}`}
-            />
-          )}
-          {popOutSection === 'future' && (
-            <DataTable
-              columns={futureColumns}
-              data={report.futureRows}
-              rowKey={(r) => `pop-${r.period}`}
-            />
-          )}
-        </FeaturePopOutModal>
-      )}
+      <FeaturePopOutModal
+        isOpen={popOutSection !== null}
+        onClose={() => setPopOutSection(null)}
+        title={
+          popOutSection === 'chart'
+            ? `${ft.chartTitle} — ${report.targetLabel} (Pop-Out View)`
+            : `Future Forecast Estimates (${autoHorizon} Months) — Pop-Out View`
+        }
+        description="Interactive forecast view computed from your uploaded dataset."
+        popoutPath="/forecasting"
+      >
+        {popOutSection === 'chart' && (
+          <div className="h-[60vh] min-h-[360px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={report.chartPoints}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tickFormatter={(v: number) =>
+                    report.unit === 'currency' ? formatCurrency(v, currency, true) : formatNumber(v)
+                  }
+                />
+                <Tooltip
+                  formatter={(val) =>
+                    typeof val === 'number' ? formatTargetValue(val) : String(val)
+                  }
+                />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Area type="monotone" dataKey="upperBound" name={charts.upperInterval} stroke="none" fill="#dbeafe" fillOpacity={0.65} />
+                <Area type="monotone" dataKey="lowerBound" name={charts.lowerInterval} stroke="none" fill="#ffffff" fillOpacity={1} />
+                <Line type="monotone" dataKey="actual" name={charts.historicalActual} stroke="#0f172a" strokeWidth={2.5} />
+                <Line type="monotone" dataKey="baselinePredicted" name={charts.baselineMa} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth={2} />
+                <Line type="monotone" dataKey="predicted" name={charts.modelEstimate} stroke="#254de4" strokeDasharray="6 4" strokeWidth={2.5} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+        {popOutSection === 'future' && (
+          <DataTable columns={futureColumns} data={report.futureRows} rowKey={(r) => `pop-${r.period}`} />
+        )}
+      </FeaturePopOutModal>
     </div>
   );
 }

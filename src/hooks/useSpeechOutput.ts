@@ -8,10 +8,9 @@ const SPEECH_LOCALE_MAP: Record<LanguageCode, string> = {
   en: 'en-US',
   hi: 'hi-IN',
   kn: 'kn-IN',
-  ta: 'ta-IN',
   te: 'te-IN',
-  es: 'es-ES',
-  fr: 'fr-FR',
+  ta: 'ta-IN',
+  mr: 'mr-IN',
 };
 
 function hasSpeechSynthesis(): boolean {
@@ -44,24 +43,40 @@ function cleanTextForSpeech(input: string): string {
     .slice(0, 1200);
 }
 
+const SPEECH_CONNECTORS: Record<
+  LanguageCode,
+  { isWord: string; supportingPrefix: string; actionPrefix: string }
+> = {
+  en: { isWord: 'is', supportingPrefix: 'Key supporting metrics:', actionPrefix: 'Recommended action:' },
+  hi: { isWord: 'है', supportingPrefix: 'मुख्य सहायक मेट्रिक्स:', actionPrefix: 'सुझावित कार्रवाई:' },
+  kn: { isWord: 'ಆಗಿದೆ', supportingPrefix: 'ಪ್ರಮುಖ ಪೂರಕ ಮೆಟ್ರಿಕ್‌ಗಳು:', actionPrefix: 'ಶಿಫಾರಸು ಮಾಡಿದ ಕ್ರಮ:' },
+  te: { isWord: 'ఉంది', supportingPrefix: 'ముఖ్య సహాయక మెట్రిక్స్:', actionPrefix: 'సిఫార్సు చేసిన చర్య:' },
+  ta: { isWord: 'உள்ளது', supportingPrefix: 'முக்கிய ஆதார அளவீடுகள்:', actionPrefix: 'பரிந்துரைக்கப்பட்ட நடவடிக்கை:' },
+  mr: { isWord: 'आहे', supportingPrefix: 'मुख्य सहाय्यक मेट्रिक्स:', actionPrefix: 'शिफारस केलेली कृती:' },
+};
+
 /**
  * Formats an explainable AI response into a clear, concise spoken summary.
  */
-export function buildSpokenAiText(payload: ExplainableAiResponse): string {
+export function buildSpokenAiText(
+  payload: ExplainableAiResponse,
+  language: LanguageCode = 'en'
+): string {
+  const c = SPEECH_CONNECTORS[language] ?? SPEECH_CONNECTORS.en;
   const parts: string[] = [payload.directAnswer];
 
   if (payload.evidence.length > 0) {
     const topEvidence = payload.evidence
       .slice(0, 2)
-      .map((item) => `${item.metricName} is ${item.value}`)
+      .map((item) => `${item.metricName} ${c.isWord} ${item.value}`)
       .join(', ');
     if (topEvidence) {
-      parts.push(`Key supporting metrics: ${topEvidence}.`);
+      parts.push(`${c.supportingPrefix} ${topEvidence}.`);
     }
   }
 
   if (payload.recommendations.length > 0 && payload.recommendations[0]?.suggestedAction) {
-    parts.push(`Recommended action: ${payload.recommendations[0].suggestedAction}`);
+    parts.push(`${c.actionPrefix} ${payload.recommendations[0].suggestedAction}`);
   }
 
   return cleanTextForSpeech(parts.join(' '));
@@ -70,10 +85,14 @@ export function buildSpokenAiText(payload: ExplainableAiResponse): string {
 /**
  * Formats a verified deterministic metric readout into natural speech when live AI is offline.
  */
-export function buildSpokenLookupText(lookup: DeterministicLookupResult): string {
+export function buildSpokenLookupText(
+  lookup: DeterministicLookupResult,
+  language: LanguageCode = 'en'
+): string {
+  const c = SPEECH_CONNECTORS[language] ?? SPEECH_CONNECTORS.en;
   const topEntries = lookup.entries
     .slice(0, 3)
-    .map((entry) => `${entry.label} is ${entry.value}`)
+    .map((entry) => `${entry.label} ${c.isWord} ${entry.value}`)
     .join('. ');
   return cleanTextForSpeech(topEntries ? `${lookup.summary} ${topEntries}.` : lookup.summary);
 }

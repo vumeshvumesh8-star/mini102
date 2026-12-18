@@ -4,6 +4,7 @@ import type {
   ClvAssumptions,
   DatasetInfo,
   DateRangeFilter,
+  LanguageCode,
   WhatIfAssumptions,
 } from '@/types/bi';
 import type { GroundedAiContext } from '@/types/ai';
@@ -75,7 +76,8 @@ export function buildGroundedAiContext(
   businessProfile: BusinessProfile,
   clvAssumptions: ClvAssumptions,
   question = '',
-  isDemoData = false
+  isDemoData = false,
+  preferredLanguage: LanguageCode = 'en'
 ): GroundedAiContext {
   const currency = businessProfile.currency;
   const sourceDatasetName =
@@ -121,15 +123,14 @@ export function buildGroundedAiContext(
     .filter((d) => d.datasetType === 'products')
     .flatMap((d) => d.importedRows);
 
-  const allProducts = buildProductPerformance(filteredSales, 50, productRows);
-  const topProductsByRevenue = allProducts.slice(0, 10).map((p) => ({
+  const allProducts = buildProductPerformance(filteredSales, 5000, productRows);
+  const topProductsByRevenue = allProducts.map((p) => ({
     productName: p.productName,
     revenue: formatCurrency(p.revenue, currency),
     marginPct: p.marginPct,
   }));
   const lowestMarginProducts = [...allProducts]
     .sort((a, b) => a.marginPct - b.marginPct)
-    .slice(0, 8)
     .map((p) => ({
       productName: p.productName,
       revenue: formatCurrency(p.revenue, currency),
@@ -143,38 +144,34 @@ export function buildGroundedAiContext(
     .filter((d) => d.datasetType === 'income_statements')
     .flatMap((d) => d.importedRows);
 
-  const categoryBreakdown = buildCategoryBreakdown(filteredSales, productRows)
-    .slice(0, 10)
-    .map((c) => ({
-      category: c.category,
-      revenue: formatCurrency(c.revenue, currency),
-      grossProfit: formatCurrency(c.grossProfit, currency),
-      marginPct: c.marginPct,
-      sharePct: c.sharePct,
-      orders: c.orders,
-    }));
+  const categoryBreakdown = buildCategoryBreakdown(filteredSales, productRows).map((c) => ({
+    category: c.category,
+    revenue: formatCurrency(c.revenue, currency),
+    grossProfit: formatCurrency(c.grossProfit, currency),
+    marginPct: c.marginPct,
+    sharePct: c.sharePct,
+    orders: c.orders,
+  }));
 
-  const topCustomers = buildCustomerPerformance(filteredSales, customerRows, 10).map((c) => ({
+  const topCustomers = buildCustomerPerformance(filteredSales, customerRows, 5000).map((c) => ({
     customerLabel: c.customerLabel,
     revenue: formatCurrency(c.revenue, currency),
     orders: c.orders,
   }));
 
-  const inventoryItems = buildInventoryPerformance(filteredSales, datasets)
-    .slice(0, 12)
-    .map((item) => ({
-      label: item.label,
-      inventoryValue: formatCurrency(item.inventoryValue, currency),
-      quantityOnHand: item.quantityOnHand,
-      reorderLevel: item.reorderLevel,
-    }));
+  const inventoryItems = buildInventoryPerformance(filteredSales, datasets).map((item) => ({
+    label: item.label,
+    inventoryValue: formatCurrency(item.inventoryValue, currency),
+    quantityOnHand: item.quantityOnHand,
+    reorderLevel: item.reorderLevel,
+  }));
 
   const rawPeriodSeries = buildGranularTimeSeries(filteredSales, incomeRows, 'monthly');
   const effectiveTrendSeries =
     rawPeriodSeries.length >= 2
       ? rawPeriodSeries
       : buildGranularTimeSeries(filteredSales, incomeRows, 'daily');
-  const periodTrends = effectiveTrendSeries.slice(-12).map((p) => ({
+  const periodTrends = effectiveTrendSeries.map((p) => ({
     period: p.label,
     revenue: formatCurrency(p.revenue, currency),
     cogs: formatCurrency(p.cogs, currency),
@@ -187,7 +184,7 @@ export function buildGroundedAiContext(
     totalDatasets: datasets.length,
     datasetTypes: Array.from(new Set(datasets.map((d) => d.datasetType))),
     totalRows: datasets.reduce((sum, d) => sum + d.importedRows.length, 0),
-    availableColumns: Array.from(new Set(datasets.flatMap((d) => d.mappedFieldKeys))).slice(0, 30),
+    availableColumns: Array.from(new Set(datasets.flatMap((d) => d.mappedFieldKeys))),
   };
 
   const monthlySeries = buildMonthlyTimeSeries(filteredSales);
@@ -215,7 +212,7 @@ export function buildGroundedAiContext(
     DEFAULT_MONITORING_THRESHOLDS,
     currency
   );
-  const performanceAlerts = perfReport.alerts.slice(0, 6).map((a) => ({
+  const performanceAlerts = perfReport.alerts.map((a) => ({
     metricName: a.metricName,
     severity: a.severity,
     observedValue: a.observedValue,
@@ -266,6 +263,7 @@ export function buildGroundedAiContext(
   return {
     businessName: businessProfile.businessName,
     currency,
+    preferredLanguage,
     sourceDatasetName,
     isDemoData,
     calculationPeriod: inputs.calculationPeriod,

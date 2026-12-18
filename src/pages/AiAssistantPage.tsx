@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Bot,
   Calculator,
+  Globe,
   LogIn,
   MessageSquarePlus,
   Mic,
@@ -44,7 +45,8 @@ import {
   buildSpokenLookupText,
   useSpeechOutput,
 } from '@/hooks/useSpeechOutput';
-import { getTranslations } from '@/i18n/translations';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
+import { getTranslations, SUPPORTED_LANGUAGES } from '@/i18n/translations';
 import { supabase } from '@/lib/supabase';
 import {
   askAiAssistant,
@@ -56,21 +58,7 @@ import {
   persistAiMessageInDb,
 } from '@/services/aiService';
 import type { AiChatMessage, AiConversationThread } from '@/types/ai';
-
-const SUGGESTED_QUESTIONS = [
-  'Analyze this entire dataset and give actionable business solutions.',
-  'What is my total revenue?',
-  'What is my EBITDA?',
-  'Which product generates the highest revenue?',
-  'Which product has the lowest profit margin?',
-  'Why did revenue decrease?',
-  'Compare this month with last month.',
-  'Explain my financial performance.',
-  'What are the major business risks visible in this dataset?',
-  'What happens if I increase the selling price by 5%?',
-  'Summarize the business performance.',
-  'Which metrics need attention?',
-];
+import type { LanguageCode } from '@/types/bi';
 
 function createLocalThread(datasetContextId: string): AiConversationThread {
   const now = new Date().toISOString();
@@ -96,7 +84,21 @@ export function AiAssistantPage() {
     workspacePreferences,
   } = useWorkspace();
 
-  const t = getTranslations(workspacePreferences.language);
+  const [languageOverride, setLanguageOverride] = useState<{
+    baseWorkspaceLang: LanguageCode;
+    selected: LanguageCode;
+  } | null>(null);
+  const aiLanguage: LanguageCode =
+    languageOverride && languageOverride.baseWorkspaceLang === workspacePreferences.language
+      ? languageOverride.selected
+      : workspacePreferences.language;
+
+  const t = getTranslations(aiLanguage);
+  const ft = getFeatureTranslations(aiLanguage).aiPage;
+  const suggestedQuestions = useMemo(
+    () => [t.aiPanel.analyzeDatasetPrompt, ...t.aiPanel.quickPrompts],
+    [t.aiPanel.analyzeDatasetPrompt, t.aiPanel.quickPrompts]
+  );
 
   const [contextSelection, setContextSelection] = useState<string>('workspace_active');
   const [threads, setThreads] = useState<AiConversationThread[]>([
@@ -106,13 +108,13 @@ export function AiAssistantPage() {
   const [prompt, setPrompt] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
-  const [popOutContextOpen, setPopOutContextOpen] = useState(false);
+  const [popOutSection, setPopOutSection] = useState<'context' | 'chat' | null>(null);
 
   const {
     isListening,
     micError,
     toggleListening,
-  } = useSpeechInput(workspacePreferences.language, (spoken) => {
+  } = useSpeechInput(aiLanguage, (spoken) => {
     setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
   });
 
@@ -124,7 +126,7 @@ export function AiAssistantPage() {
     toggleMessageSpeech,
     stopSpeaking,
     toggleAutoSpeak,
-  } = useSpeechOutput(workspacePreferences.language);
+  } = useSpeechOutput(aiLanguage);
 
   // Load persisted AI conversations from Supabase when authenticated
   useEffect(() => {
@@ -167,9 +169,10 @@ export function AiAssistantPage() {
         businessProfile,
         clvAssumptions,
         prompt,
-        false
+        false,
+        aiLanguage
       ),
-    [selectedDatasets, dateRange, businessProfile, clvAssumptions, prompt]
+    [selectedDatasets, dateRange, businessProfile, clvAssumptions, prompt, aiLanguage]
   );
 
   function handleNewConversation() {
@@ -236,7 +239,8 @@ export function AiAssistantPage() {
       businessProfile,
       clvAssumptions,
       trimmed,
-      false
+      false,
+      aiLanguage
     );
 
     let persistedConvId = currentThread.id;
@@ -311,9 +315,9 @@ export function AiAssistantPage() {
 
     if (autoSpeak) {
       if (result.ok) {
-        speakMessage(replyMsg.id, buildSpokenAiText(result.response));
+        speakMessage(replyMsg.id, buildSpokenAiText(result.response, aiLanguage));
       } else if (deterministicLookup && deterministicLookup.entries.length > 0) {
-        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup));
+        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup, aiLanguage));
       }
     }
 
@@ -329,7 +333,7 @@ export function AiAssistantPage() {
     <div className="space-y-6">
       <PageHeader
         title={t.common.aiAssistant}
-        description="Ask natural-language questions backed strictly by verified pre-computed metrics through a secure server-side Edge Function."
+        description={ft.subtitle}
         badge={
           <Badge tone={supabase && user ? 'brand' : 'warning'}>
             {!supabase
@@ -341,6 +345,31 @@ export function AiAssistantPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+              <Globe className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" aria-hidden="true" />
+              <label htmlFor="ai-page-language-select" className="text-xs font-medium text-slate-600">
+                {t.aiPanel.aiLanguageLabel}
+              </label>
+              <select
+                id="ai-page-language-select"
+                aria-label="AI Assistant Language"
+                value={aiLanguage}
+                onChange={(e) => {
+                  stopSpeaking();
+                  setLanguageOverride({
+                    baseWorkspaceLang: workspacePreferences.language,
+                    selected: e.target.value as LanguageCode,
+                  });
+                }}
+                className="cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.nativeLabel} ({lang.label})
+                  </option>
+                ))}
+              </select>
+            </div>
             <Button
               type="button"
               variant={autoSpeak ? 'secondary' : 'outline'}
@@ -348,7 +377,7 @@ export function AiAssistantPage() {
               leftIcon={autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               onClick={toggleAutoSpeak}
             >
-              {autoSpeak ? 'Voice Answers: On' : 'Voice Answers: Muted'}
+              {autoSpeak ? ft.voiceOnBtn : ft.voiceMutedBtn}
             </Button>
             <Button
               variant="outline"
@@ -356,7 +385,7 @@ export function AiAssistantPage() {
               leftIcon={<MessageSquarePlus className="h-4 w-4" />}
               onClick={handleNewConversation}
             >
-              New Conversation
+              {ft.newConversationBtn}
             </Button>
           </div>
         }
@@ -396,7 +425,7 @@ export function AiAssistantPage() {
             <Card padding="sm">
               <CardHeader className="mb-2">
                 <div>
-                  <CardTitle className="text-sm">Dataset Context</CardTitle>
+                  <CardTitle className="text-sm">{ft.datasetContextLabel}</CardTitle>
                   <CardDescription className="text-xs">
                     Select which data grounds the AI
                   </CardDescription>
@@ -419,7 +448,7 @@ export function AiAssistantPage() {
                   <p className="font-semibold text-slate-800">{previewContext.sourceDatasetName}</p>
                   <p className="mt-0.5">
                     {previewContext.computedMetrics.length} computed metrics •{' '}
-                    {previewContext.missingMetrics.length} unavailable
+                    {previewContext.datasetSummary?.totalRows ?? 0} uploaded rows
                   </p>
                 </div>
               </CardContent>
@@ -460,7 +489,7 @@ export function AiAssistantPage() {
                     leftIcon={<Trash2 className="h-3.5 w-3.5" />}
                     onClick={() => setClearModalOpen(true)}
                   >
-                    Clear Conversation
+                    {ft.clearConversationBtn}
                   </Button>
                 )}
               </CardContent>
@@ -479,16 +508,21 @@ export function AiAssistantPage() {
                   Verified period: {previewContext.calculationPeriod}
                 </CardDescription>
               </div>
+              <PopOutButton
+                iconOnly
+                onClick={() => setPopOutSection('chat')}
+                ariaLabel="Pop out AI Conversation"
+              />
             </CardHeader>
 
             <CardContent className="space-y-4">
               {/* Suggested Questions */}
               <div>
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Suggested Business Questions
+                  {ft.suggestedTitle}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {SUGGESTED_QUESTIONS.map((q) => (
+                  {suggestedQuestions.map((q) => (
                     <button
                       key={q}
                       type="button"
@@ -507,10 +541,10 @@ export function AiAssistantPage() {
                   <div className="flex h-64 flex-col items-center justify-center text-center text-slate-500">
                     <Sparkles className="h-7 w-7 text-slate-400" />
                     <p className="mt-2 text-sm font-medium text-slate-700">
-                      Ask a question grounded in your verified metrics
+                      {ft.emptyTitle}
                     </p>
                     <p className="mt-1 max-w-md text-xs">
-                      Select any suggested prompt above or type your own question below. All figures come strictly from calculated metrics before reaching the LLM.
+                      {ft.emptyDesc}
                     </p>
                   </div>
                 ) : (
@@ -543,7 +577,7 @@ export function AiAssistantPage() {
                                 onClick={() =>
                                   toggleMessageSpeech(
                                     msg.id,
-                                    buildSpokenLookupText(msg.deterministicLookup!)
+                                    buildSpokenLookupText(msg.deterministicLookup!, aiLanguage)
                                   )
                                 }
                                 aria-label={
@@ -554,12 +588,12 @@ export function AiAssistantPage() {
                                 {speakingMessageId === msg.id ? (
                                   <>
                                     <Square className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
-                                    Stop Voice
+                                    {t.aiPanel.stopVoiceBtn}
                                   </>
                                 ) : (
                                   <>
                                     <Volume2 className="h-3.5 w-3.5" />
-                                    Listen
+                                    {t.aiPanel.listenBtn}
                                   </>
                                 )}
                               </button>
@@ -617,7 +651,7 @@ export function AiAssistantPage() {
                                   onClick={() => void submitQuestion(retryQuestion)}
                                   className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/40 bg-white/70 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-white disabled:opacity-50"
                                 >
-                                  Retry Question
+                                  {t.aiPanel.retryQuestionBtn}
                                 </button>
                               </div>
                             )}
@@ -627,10 +661,11 @@ export function AiAssistantPage() {
                       <ExplainabilityCard
                         key={msg.id}
                         payload={msg.explainability}
+                        language={aiLanguage}
                         onSelectClarification={(q) => void submitQuestion(q)}
                         isSpeaking={speakingMessageId === msg.id}
                         onToggleSpeak={() =>
-                          toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!))
+                          toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!, aiLanguage))
                         }
                       />
                     ) : (
@@ -647,12 +682,12 @@ export function AiAssistantPage() {
                           {speakingMessageId === msg.id ? (
                             <>
                               <Square className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" />
-                              Stop Voice
+                              {t.aiPanel.stopVoiceBtn}
                             </>
                           ) : (
                             <>
                               <Volume2 className="h-3.5 w-3.5" />
-                              Listen
+                              {t.aiPanel.listenBtn}
                             </>
                           )}
                         </button>
@@ -663,8 +698,8 @@ export function AiAssistantPage() {
 
                 {isSending && (
                   <LoadingIndicator
-                    title="Analyzing your data with Google Gemini..."
-                    description="Waiting for grounded explainability response (automatically retrying if Google servers are busy)."
+                    title={t.aiPanel.analyzingTitle}
+                    description={t.aiPanel.analyzingDesc}
                   />
                 )}
               </div>
@@ -674,7 +709,7 @@ export function AiAssistantPage() {
                   <div className="flex-1">
                     <Input
                       aria-label="Ask the AI Business Assistant"
-                      placeholder="Ask about revenue, EBITDA, margins, risks, or What-If scenarios..."
+                      placeholder={ft.inputPlaceholder}
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
                     />
@@ -694,7 +729,7 @@ export function AiAssistantPage() {
                       )
                     }
                   >
-                    {isListening ? 'Listening...' : 'Mic'}
+                    {isListening ? ft.listeningBtn : ft.micBtn}
                   </Button>
                   <Button
                     type="submit"
@@ -703,7 +738,7 @@ export function AiAssistantPage() {
                     disabled={!prompt.trim()}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    Ask
+                    {ft.askBtn}
                   </Button>
                 </div>
                 {micError && (
@@ -731,7 +766,7 @@ export function AiAssistantPage() {
               </div>
               <PopOutButton
                 iconOnly
-                onClick={() => setPopOutContextOpen(true)}
+                onClick={() => setPopOutSection('context')}
                 ariaLabel="Pop out Pre-Computed Context"
               />
             </CardHeader>
@@ -759,12 +794,6 @@ export function AiAssistantPage() {
                     Hyp. Revenue: {previewContext.hypotheticalSimulation.projectedRevenue}
                   </p>
                 </div>
-              )}
-
-              {previewContext.missingMetrics.length > 0 && (
-                <p className="text-[11px] text-amber-800">
-                  {previewContext.missingMetrics.length} metric(s) marked insufficient so the LLM never fabricates them.
-                </p>
               )}
             </CardContent>
           </Card>
@@ -799,23 +828,49 @@ export function AiAssistantPage() {
       </Modal>
 
       <FeaturePopOutModal
-        isOpen={popOutContextOpen}
-        onClose={() => setPopOutContextOpen(false)}
-        title="Pre-Computed AI Grounding Context"
+        isOpen={popOutSection !== null}
+        onClose={() => setPopOutSection(null)}
+        title={
+          popOutSection === 'chat'
+            ? activeThread?.title ?? 'Explainable Business Assistant'
+            : 'Pre-Computed AI Grounding Context'
+        }
         description={`Verified period: ${previewContext.calculationPeriod}`}
         popoutPath="/ai-assistant"
       >
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {previewContext.computedMetrics.map((m) => (
-            <div
-              key={`pop-${m.id}`}
-              className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-            >
-              <span className="truncate pr-2 font-medium text-slate-700">{m.name}</span>
-              <span className="shrink-0 font-mono font-semibold text-slate-900">{m.value}</span>
-            </div>
-          ))}
-        </div>
+        {popOutSection === 'chat' ? (
+          <div className="space-y-3">
+            {!activeThread || activeThread.messages.length === 0 ? (
+              <p className="text-sm text-slate-600">{ft.emptyTitle}</p>
+            ) : (
+              activeThread.messages.map((msg) => (
+                <div
+                  key={`pop-${msg.id}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800"
+                >
+                  <p className="mb-1 font-semibold uppercase text-slate-500">{msg.role}</p>
+                  {msg.explainability ? (
+                    <ExplainabilityCard payload={msg.explainability} />
+                  ) : (
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {previewContext.computedMetrics.map((m) => (
+              <div
+                key={`pop-${m.id}`}
+                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+              >
+                <span className="truncate pr-2 font-medium text-slate-700">{m.name}</span>
+                <span className="shrink-0 font-mono font-semibold text-slate-900">{m.value}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </FeaturePopOutModal>
     </div>
   );

@@ -1,8 +1,9 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, UploadCloud } from 'lucide-react';
 import { AlertBanner, Button, Modal } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
 import type { DatasetInfo } from '@/types/bi';
 import {
   autoDetectDatasetType,
@@ -19,6 +20,7 @@ export interface QuickDataSheetUploadProps {
   buttonLabel?: string;
   dropzoneTitle?: string;
   dropzoneDescription?: string;
+  minimal?: boolean;
 }
 
 interface PendingImport {
@@ -38,10 +40,20 @@ export function QuickDataSheetUpload({
   buttonLabel = 'Upload Data Sheet',
   dropzoneTitle = 'Drag and drop your data sheet here',
   dropzoneDescription = 'Upload one business data sheet to update Dashboard, Analytics, Performance, Forecasting, What-If, Reports & AI Assistant.',
+  minimal = false,
 }: QuickDataSheetUploadProps) {
   const inputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { userDatasets, businessProfile, addUserDataset, updateCurrencyConversion } = useWorkspace();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const {
+    userDatasets,
+    businessProfile,
+    workspacePreferences,
+    addUserDataset,
+    updateCurrencyConversion,
+  } = useWorkspace();
+  const qu = getFeatureTranslations(workspacePreferences.language).quickUpload;
 
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -51,7 +63,7 @@ export function QuickDataSheetUpload({
 
   async function finalizeImport(dataset: DatasetInfo, replaceId?: string) {
     setIsProcessing(true);
-    setProgress({ pct: 10, label: 'Applying data sheet across all modules...' });
+    setProgress({ pct: 10, label: qu.applyingProgress });
     setPending(null);
 
     const res = await addUserDataset(dataset, replaceId, (pct, label) => {
@@ -63,6 +75,11 @@ export function QuickDataSheetUpload({
 
     if (!res.ok) {
       setErrorMsg(res.error ?? 'Failed to import data sheet.');
+      return;
+    }
+
+    if (location.pathname !== '/dashboard') {
+      navigate('/dashboard');
     }
   }
 
@@ -77,7 +94,7 @@ export function QuickDataSheetUpload({
     }
 
     setIsProcessing(true);
-    setProgress({ pct: 15, label: 'Reading and validating data sheet...' });
+    setProgress({ pct: 15, label: qu.readingProgress });
 
     try {
       const preview = await parseCsvFile(file, 'sales_transactions');
@@ -173,12 +190,12 @@ export function QuickDataSheetUpload({
     <Modal
       isOpen={Boolean(pending)}
       onClose={() => setPending(null)}
-      title="Data Sheet Already Exists — Confirm Action"
-      description={`Business: ${businessProfile.businessName} • Sheet: ${pending?.dataset.name ?? ''}`}
+      title={qu.existsModalTitle}
+      description={`${businessProfile.businessName} • ${pending?.dataset.name ?? ''}`}
       footer={
         <>
           <Button variant="outline" size="sm" onClick={() => setPending(null)}>
-            Cancel
+            {qu.cancelBtn}
           </Button>
           <Button
             variant="secondary"
@@ -195,7 +212,7 @@ export function QuickDataSheetUpload({
               void finalizeImport(renamed);
             }}
           >
-            Save as New Sheet
+            {qu.saveAsNewBtn}
           </Button>
           {pending?.conflictingId && (
             <Button
@@ -203,7 +220,7 @@ export function QuickDataSheetUpload({
               size="sm"
               onClick={() => void finalizeImport(pending.dataset, pending.conflictingId)}
             >
-              Replace Existing ({pending.conflictingRows ?? 0} rows)
+              {qu.replaceExistingBtn} ({pending.conflictingRows ?? 0})
             </Button>
           )}
         </>
@@ -242,18 +259,18 @@ export function QuickDataSheetUpload({
           onClick={() => fileInputRef.current?.click()}
           leftIcon={<UploadCloud className="h-4 w-4" />}
         >
-          {isProcessing ? 'Importing...' : buttonLabel}
+          {isProcessing ? qu.importingBtn : buttonLabel}
         </Button>
         {errorMsg && (
           <div className="basis-full pt-1">
             <AlertBanner
               tone="error"
-              title="Data Sheet Upload Issue"
+              title={qu.uploadIssueTitle}
               description={errorMsg}
               action={
                 <Link to="/data-upload">
                   <Button variant="outline" size="sm">
-                    Open Mapping Tool
+                    {qu.openMappingBtn}
                   </Button>
                 </Link>
               }
@@ -281,9 +298,13 @@ export function QuickDataSheetUpload({
             : 'border-slate-300 bg-slate-50/60 hover:border-slate-400',
         ].join(' ')}
       >
-        <p className="text-sm font-semibold text-slate-900">{dropzoneTitle}</p>
-        <p className="mt-1 text-xs text-slate-600">{dropzoneDescription}</p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        {!minimal && (
+          <>
+            <p className="text-sm font-semibold text-slate-900">{dropzoneTitle}</p>
+            <p className="mt-1 text-xs text-slate-600">{dropzoneDescription}</p>
+          </>
+        )}
+        <div className={minimal ? 'flex flex-wrap items-center justify-center' : 'mt-4 flex flex-wrap items-center justify-center gap-2.5'}>
           <input
             ref={fileInputRef}
             id={inputId}
@@ -300,13 +321,15 @@ export function QuickDataSheetUpload({
             onClick={() => fileInputRef.current?.click()}
             leftIcon={<UploadCloud className="h-4 w-4" />}
           >
-            {isProcessing ? 'Applying Data Sheet...' : buttonLabel}
+            {isProcessing ? qu.applyingBtn : buttonLabel}
           </Button>
-          <Link to="/data-upload">
-            <Button type="button" variant="outline" size="sm">
-              Manage Sheets &amp; Mapping
-            </Button>
-          </Link>
+          {!minimal && (
+            <Link to="/data-upload">
+              <Button type="button" variant="outline" size="sm">
+                {qu.manageSheetsBtn}
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -329,12 +352,12 @@ export function QuickDataSheetUpload({
         <div className="mx-auto max-w-xl text-left">
           <AlertBanner
             tone="error"
-            title="Data Sheet Upload Issue"
+            title={qu.uploadIssueTitle}
             description={errorMsg}
             action={
               <Link to="/data-upload">
                 <Button variant="outline" size="sm">
-                  Open Mapping Tool
+                  {qu.openMappingBtn}
                 </Button>
               </Link>
             }

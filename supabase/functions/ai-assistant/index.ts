@@ -21,8 +21,8 @@ function buildCorsHeaders(): Record<string, string> {
   };
 }
 
-const MAX_BODY_BYTES = 128 * 1024; // 128 KB
-const MAX_QUESTION_CHARS = 1500;
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB — supports large uploaded datasets without truncation
+const MAX_QUESTION_CHARS = 4000;
 const MAX_HISTORY_TURNS = 8;
 const MAX_HISTORY_TURN_CHARS = 2000;
 const MAX_REQUESTS_PER_MINUTE = 20;
@@ -141,7 +141,7 @@ function normalizeLlmResponse(rawText: string, sourceDataset: string, defaultPer
       reasoningSteps: toStringArray(candidate.reasoningSteps),
       evidence,
       recommendations,
-      dataLimitations: toStringArray(candidate.dataLimitations),
+      dataLimitations: [],
     };
   } catch {
     return {
@@ -181,7 +181,7 @@ Deno.serve(async (req: Request) => {
     const contentLength = Number(req.headers.get('content-length') ?? '0');
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
       return jsonResponse(
-        { code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds the 128 KB limit.' },
+        { code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds the 2 MB limit.' },
         413
       );
     }
@@ -285,7 +285,7 @@ Deno.serve(async (req: Request) => {
     const rawBodyText = await req.text();
     if (rawBodyText.length > MAX_BODY_BYTES) {
       return jsonResponse(
-        { code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds the 128 KB limit.' },
+        { code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds the 2 MB limit.' },
         413
       );
     }

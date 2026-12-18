@@ -7,8 +7,8 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Globe,
   LogIn,
-  Maximize2,
   Mic,
   MicOff,
   Send,
@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildGroundedAiContext } from '@/analytics/aiContextBuilder';
-import { Button, ConfirmDialog, FeaturePopOutModal, LoadingIndicator } from '@/components/ui';
+import { Button, ConfirmDialog, LoadingIndicator } from '@/components/ui';
 import { QuickDataSheetUpload } from '@/components/upload/QuickDataSheetUpload';
 import { useAuth } from '@/context/useAuth';
 import { useWorkspace } from '@/context/useWorkspace';
@@ -30,7 +30,7 @@ import {
   buildSpokenLookupText,
   useSpeechOutput,
 } from '@/hooks/useSpeechOutput';
-import { getTranslations } from '@/i18n/translations';
+import { getTranslations, SUPPORTED_LANGUAGES } from '@/i18n/translations';
 import { formatMetricValue } from '@/lib/formatters';
 import { supabase } from '@/lib/supabase';
 import {
@@ -39,6 +39,7 @@ import {
   createLocalAiMessage,
 } from '@/services/aiService';
 import type { AiChatMessage } from '@/types/ai';
+import type { LanguageCode } from '@/types/bi';
 import { ExplainabilityCard } from './ExplainabilityCard';
 
 export interface RightAiPanelProps {
@@ -56,12 +57,20 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
     workspacePreferences,
   } = useWorkspace();
 
-  const t = getTranslations(workspacePreferences.language);
+  const [languageOverride, setLanguageOverride] = useState<{
+    baseWorkspaceLang: LanguageCode;
+    selected: LanguageCode;
+  } | null>(null);
+  const aiLanguage: LanguageCode =
+    languageOverride && languageOverride.baseWorkspaceLang === workspacePreferences.language
+      ? languageOverride.selected
+      : workspacePreferences.language;
+
+  const t = getTranslations(aiLanguage);
 
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
-  const [isPoppedOut, setIsPoppedOut] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [lastEdgeOffline, setLastEdgeOffline] = useState(false);
@@ -70,7 +79,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
     isListening,
     micError,
     toggleListening,
-  } = useSpeechInput(workspacePreferences.language, (spoken) => {
+  } = useSpeechInput(aiLanguage, (spoken) => {
     setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
   });
 
@@ -82,7 +91,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
     toggleMessageSpeech,
     stopSpeaking,
     toggleAutoSpeak,
-  } = useSpeechOutput(workspacePreferences.language);
+  } = useSpeechOutput(aiLanguage);
 
   const rev = computedMetrics.find((m) => m.id === 'revenue');
   const gpMargin = computedMetrics.find((m) => m.id === 'gross_profit_margin');
@@ -132,7 +141,8 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
       businessProfile,
       clvAssumptions,
       trimmed,
-      false
+      false,
+      aiLanguage
     );
 
     if (activeAnalysisDatasets.length === 0) {
@@ -147,7 +157,9 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
       if (autoSpeak) {
         speakMessage(
           noDataMsg.id,
-          lookup.entries.length > 0 ? buildSpokenLookupText(lookup) : t.aiPanel.noDataBanner
+          lookup.entries.length > 0
+            ? buildSpokenLookupText(lookup, aiLanguage)
+            : t.aiPanel.noDataBanner
         );
       }
       return;
@@ -196,9 +208,9 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
     setMessages((prev) => [...prev, replyMsg]);
     if (autoSpeak) {
       if (result.ok) {
-        speakMessage(replyMsg.id, buildSpokenAiText(result.response));
+        speakMessage(replyMsg.id, buildSpokenAiText(result.response, aiLanguage));
       } else if (deterministicLookup && deterministicLookup.entries.length > 0) {
-        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup));
+        speakMessage(replyMsg.id, buildSpokenLookupText(deterministicLookup, aiLanguage));
       }
     }
     setIsSending(false);
@@ -222,6 +234,36 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
 
   const panelBody = (
     <div className="flex h-full flex-col">
+      {/* AI Box Language Selector Strip (Reply, Voice Mic, Voice Answer & Prompts) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3.5 py-1.5">
+        <label
+          htmlFor="right-ai-language-select"
+          className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"
+        >
+          <Globe className="h-3.5 w-3.5 text-[var(--bi-brand-primary)]" aria-hidden="true" />
+          <span>{t.aiPanel.aiLanguageLabel}</span>
+        </label>
+        <select
+          id="right-ai-language-select"
+          aria-label="AI Assistant Language"
+          value={aiLanguage}
+          onChange={(e) => {
+            stopSpeaking();
+            setLanguageOverride({
+              baseWorkspaceLang: workspacePreferences.language,
+              selected: e.target.value as LanguageCode,
+            });
+          }}
+          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:border-[var(--bi-brand-primary)] focus:outline-none"
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.nativeLabel} ({lang.label})
+            </option>
+          ))}
+        </select>
+      </div>
+
       {/* Greeting Bubble + Verified Data Strip */}
       <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
@@ -300,14 +342,10 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
             ))}
             <button
               type="button"
-              onClick={() =>
-                void handleAsk(
-                  'Analyze this entire dataset (metrics, categories, products, customers, and trends) and give actionable business solutions.'
-                )
-              }
+              onClick={() => void handleAsk(t.aiPanel.analyzeDatasetPrompt)}
               className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-indigo-400/35 bg-indigo-500/10 px-3 py-2 text-left text-xs font-semibold text-[var(--bi-brand-primary)] transition-colors hover:bg-indigo-500/15"
             >
-              <span className="truncate">Analyze dataset &amp; give solutions</span>
+              <span className="truncate">{t.aiPanel.analyzeDatasetBtn}</span>
               <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
@@ -324,7 +362,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               return msg.role === 'user' ? (
                 <div
                   key={msg.id}
-                  className="ml-auto max-w-[90%] rounded-xl bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6] px-3 py-2 text-xs text-white shadow-xs"
+                  className="bi-brand-gradient ml-auto max-w-[90%] rounded-xl px-3 py-2 text-xs text-white shadow-xs"
                 >
                   {msg.content}
                 </div>
@@ -342,7 +380,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                           onClick={() =>
                             toggleMessageSpeech(
                               msg.id,
-                              buildSpokenLookupText(msg.deterministicLookup!)
+                              buildSpokenLookupText(msg.deterministicLookup!, aiLanguage)
                             )
                           }
                           aria-label={
@@ -353,12 +391,12 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                           {speakingMessageId === msg.id ? (
                             <>
                               <Square className="h-3 w-3 text-[var(--bi-brand-primary)]" />
-                              Stop
+                              {t.aiPanel.stopVoiceBtn}
                             </>
                           ) : (
                             <>
                               <Volume2 className="h-3 w-3" />
-                              Listen
+                              {t.aiPanel.listenBtn}
                             </>
                           )}
                         </button>
@@ -421,7 +459,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                             onClick={() => void handleAsk(retryQuestion)}
                             className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/40 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-white disabled:opacity-50"
                           >
-                            Retry Question
+                            {t.aiPanel.retryQuestionBtn}
                           </button>
                         </div>
                       )}
@@ -431,10 +469,11 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                 <ExplainabilityCard
                   key={msg.id}
                   payload={msg.explainability}
+                  language={aiLanguage}
                   onSelectClarification={(q) => void handleAsk(q)}
                   isSpeaking={speakingMessageId === msg.id}
                   onToggleSpeak={() =>
-                    toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!))
+                    toggleMessageSpeech(msg.id, buildSpokenAiText(msg.explainability!, aiLanguage))
                   }
                 />
               ) : (
@@ -451,12 +490,12 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
                     {speakingMessageId === msg.id ? (
                       <>
                         <Square className="h-3 w-3 text-[var(--bi-brand-primary)]" />
-                        Stop
+                        {t.aiPanel.stopVoiceBtn}
                       </>
                     ) : (
                       <>
                         <Volume2 className="h-3 w-3" />
-                        Listen
+                        {t.aiPanel.listenBtn}
                       </>
                     )}
                   </button>
@@ -465,8 +504,8 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
             })}
             {isSending && (
               <LoadingIndicator
-                title="Analyzing your data with Google Gemini..."
-                description="Reviewing your verified dataset metrics and trends (automatically retrying if Google servers are busy)."
+                title={t.aiPanel.analyzingTitle}
+                description={t.aiPanel.analyzingDesc}
               />
             )}
           </div>
@@ -537,7 +576,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               isLoading={isSending}
               disabled={!prompt.trim() || isSending}
               aria-label={t.common.askButton}
-              className="shrink-0 bg-gradient-to-r from-[#5e4dff] to-[#8b5cf6]"
+              className="bi-brand-gradient shrink-0"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -569,15 +608,6 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
               ].join(' ')}
             >
               {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPoppedOut(true)}
-              aria-label={t.common.popOut}
-              title={t.common.popOut}
-              className="cursor-pointer rounded-md p-1.5 hover:bg-slate-100 hover:text-slate-900"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
@@ -623,7 +653,7 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
         {/* Right Panel Header */}
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#5e4dff] to-[#8b5cf6] text-white shadow-sm">
+            <div className="bi-brand-gradient flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-sm">
               <Bot className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             <div>
@@ -654,15 +684,6 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
             </button>
             <button
               type="button"
-              onClick={() => setIsPoppedOut(true)}
-              aria-label={t.common.popOut}
-              title={t.common.popOut}
-              className="cursor-pointer rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-            >
-              <Maximize2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={onClose}
               aria-label={t.common.closeAiPanel}
               title={t.common.closeAiPanel}
@@ -675,17 +696,6 @@ export function RightAiPanel({ onClose }: RightAiPanelProps) {
 
         <div className="min-h-0 flex-1">{panelBody}</div>
       </div>
-
-      {/* Pop-Out Modal for Detached AI Assistant Window */}
-      <FeaturePopOutModal
-        isOpen={isPoppedOut}
-        onClose={() => setIsPoppedOut(false)}
-        title={t.common.aiAssistant}
-        description="Detached Pop-Out AI Workspace — verified calculations with zero fabricated data."
-        popoutPath="/ai-assistant"
-      >
-        <div className="h-[62vh] overflow-hidden rounded-xl border border-slate-200">{panelBody}</div>
-      </FeaturePopOutModal>
 
       <ConfirmDialog
         isOpen={confirmClearOpen}

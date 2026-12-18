@@ -23,3 +23,4 @@ export { LoadingIndicator, Spinner, type LoadingIndicatorProps, type SpinnerProp
 export { AlertBanner, Badge, type AlertBannerProps, type AlertTone, type BadgeProps, type BadgeTone } from './Feedback';
 export { ErrorBoundary } from './ErrorBoundary';
 export { ModuleDevelopmentStatus, type ModuleDevelopmentStatusProps } from './ModuleDevelopmentStatus';
+export { FrameTabs, type FrameTabItem, type FrameTabsProps } from './FrameTabs';

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ChangeEvent, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,6 +26,7 @@ import {
   CardTitle,
   DataTable,
   FeaturePopOutModal,
+  FrameTabs,
   Input,
   Modal,
   PopOutButton,
@@ -33,6 +34,7 @@ import {
   type TableColumn,
 } from '@/components/ui';
 import { useWorkspace } from '@/context/useWorkspace';
+import { getFeatureTranslations } from '@/i18n/featureTranslations';
 import type { DatasetCategory, DatasetInfo, ValidationIssue } from '@/types/bi';
 import {
   sanitizePlainText,
@@ -65,7 +67,10 @@ export function DataUploadPage() {
     renameUserDataset,
     deleteUserDataset,
     updateCurrencyConversion,
+    workspacePreferences,
   } = useWorkspace();
+  const navigate = useNavigate();
+  const ft = getFeatureTranslations(workspacePreferences.language).dataUpload;
 
   // Upload workflow state
   const [datasetType, setDatasetType] = useState<DatasetCategory>('sales_transactions');
@@ -101,6 +106,9 @@ export function DataUploadPage() {
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasetInfo | null>(null);
   const [popOutDirectory, setPopOutDirectory] = useState(false);
+  const [activeTab, setActiveTab] = useState<'upload' | 'directory'>(() =>
+    userDatasets.length > 0 ? 'directory' : 'upload'
+  );
 
   const activeTypeSpec = DATASET_TYPE_SPECS[datasetType];
 
@@ -314,6 +322,7 @@ export function DataUploadPage() {
       setSelectedFile(null);
       setDatasetName('');
       setReimportTargetId(undefined);
+      navigate('/dashboard');
     }
   }
 
@@ -447,23 +456,44 @@ export function DataUploadPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Upload Data Sheet"
-        description={`Upload, validate, and apply business data sheets across every analytics module for ${businessProfile.businessName}.`}
-        badge={
-          <Badge tone="neutral">
-            Business: {activeBusinessId ? activeBusinessId.slice(0, 8) : 'Local Session'}
-          </Badge>
+    <div
+      data-testid="data-upload-no-scroll-shell"
+      className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:overflow-hidden"
+    >
+      <div className="shrink-0">
+        <PageHeader
+          compact
+          title={ft.title}
+          description={`${ft.subtitle} (${businessProfile.businessName}).`}
+          badge={
+            <Badge tone="neutral">
+              {ft.businessBadgePrefix}: {activeBusinessId ? activeBusinessId.slice(0, 8) : 'Local Session'}
+            </Badge>
+          }
+        />
+      </div>
+
+      <FrameTabs
+        ariaLabel="Data sheet categories"
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'upload', label: ft.uploadCardTitle },
+          { id: 'directory', label: `${ft.directoryTitle} (${userDatasets.length})` },
+        ]}
+        rightSlot={
+          <PopOutButton
+            onClick={() => setPopOutDirectory(true)}
+            ariaLabel="Pop out Uploaded Business Datasets"
+          />
         }
       />
 
-      {/* Re-import notice */}
       {reimportTargetId && (
         <AlertBanner
           tone="info"
           title={`Re-importing corrected data for "${datasetName}"`}
-          description="Upload your corrected data sheet below. Confirming import will replace the existing dataset cleanly."
+          description="Upload your corrected data sheet below."
           action={
             <Button
               variant="outline"
@@ -479,7 +509,6 @@ export function DataUploadPage() {
         />
       )}
 
-      {/* Import outcome summary */}
       {importOutcome && (
         <AlertBanner
           tone={importOutcome.error ? 'error' : importOutcome.rejectedCount > 0 ? 'warning' : 'success'}
@@ -491,7 +520,7 @@ export function DataUploadPage() {
           description={
             importOutcome.error
               ? importOutcome.error
-              : `Imported ${importOutcome.importedCount} valid record(s) (${importOutcome.rejectedCount} rejected, ${importOutcome.duplicateCount} duplicates). Dashboard, Analytics, Performance, Forecasting, What-If, Reports & AI Assistant are updated.`
+              : `Imported ${importOutcome.importedCount} valid record(s) (${importOutcome.rejectedCount} rejected, ${importOutcome.duplicateCount} duplicates).`
           }
           action={
             !importOutcome.error ? (
@@ -501,16 +530,6 @@ export function DataUploadPage() {
                     Open Dashboard
                   </Button>
                 </Link>
-                <Link to="/analytics">
-                  <Button variant="outline" size="sm">
-                    Analytics
-                  </Button>
-                </Link>
-                <Link to="/ai-assistant">
-                  <Button variant="outline" size="sm">
-                    AI Assistant
-                  </Button>
-                </Link>
               </div>
             ) : undefined
           }
@@ -518,24 +537,25 @@ export function DataUploadPage() {
       )}
 
       {/* Upload Data File, Auto-Mapping & Validation */}
-      <Card>
-        <CardHeader>
+      <div className={activeTab === 'upload' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
+        <Card>
+          <CardHeader>
           <div>
-            <CardTitle>Upload Data Sheet</CardTitle>
-            <CardDescription>{activeTypeSpec.description}</CardDescription>
+            <CardTitle>{ft.uploadCardTitle}</CardTitle>
+            <CardDescription>{ft.uploadCardDesc}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-4 md:grid-cols-2">
             <Select
-              label="Dataset Type"
+              label={ft.datasetTypeLabel}
               value={datasetType}
               onChange={(e) => handleDatasetTypeChange(e.target.value as DatasetCategory)}
               options={DATASET_CATEGORY_OPTIONS}
               disabled={Boolean(reimportTargetId)}
             />
             <Input
-              label="Dataset Name"
+              label={ft.datasetNameLabel}
               placeholder={`e.g. ${activeTypeSpec.label} Q4`}
               value={datasetName}
               onChange={(e) => setDatasetName(e.target.value)}
@@ -580,7 +600,7 @@ export function DataUploadPage() {
             </p>
             <label htmlFor="csv-file-input" className="mt-4">
               <span className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50">
-                Browse Data Sheet
+                {ft.browseBtn}
               </span>
             </label>
             <input
@@ -819,18 +839,19 @@ export function DataUploadPage() {
             </div>
           )}
         </CardContent>
-      </Card>
+        </Card>
+      </div>
 
       {/* Uploaded Datasets Directory */}
-      <Card>
+      <Card className={activeTab === 'directory' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
         <CardHeader>
           <div>
             <CardTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-slate-500" />
-              Uploaded Business Datasets ({userDatasets.length})
+              {ft.directoryTitle} ({userDatasets.length})
             </CardTitle>
             <CardDescription>
-              Inspect, filter, rename, re-import, or delete datasets belonging to {businessProfile.businessName}.
+              {ft.directoryDesc}
             </CardDescription>
           </div>
           <PopOutButton
@@ -842,7 +863,7 @@ export function DataUploadPage() {
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
-              placeholder="Search datasets by name or filename..."
+              placeholder={ft.searchPlaceholder}
               value={datasetSearch}
               onChange={(e) => setDatasetSearch(e.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
@@ -851,7 +872,7 @@ export function DataUploadPage() {
               value={datasetTypeFilter}
               onChange={(e) => setDatasetTypeFilter(e.target.value as 'all' | DatasetCategory)}
               options={[
-                { label: 'All 7 Dataset Types', value: 'all' },
+                { label: ft.allTypesOption, value: 'all' },
                 ...DATASET_CATEGORY_OPTIONS,
               ]}
             />
